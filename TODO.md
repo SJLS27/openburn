@@ -307,7 +307,7 @@ falta migrar documentos ni preferencias guardadas.
   - [ ] **Corte en línea común** (piezas que comparten un corte recto): previsto en `NestOptions.commonLine` y `NestResult.sharedEdges`, sin UI hasta que un motor lo soporte
   - [ ] **Nesting en retales irregulares** (`NestSheet.obstacles`) y **varias planchas / cantidades** (`NestPart.quantity` ya se expande en el motor, falta la UI y la duplicación al aplicar)
   - [ ] Motor alternativo **"gravedad + sacudidas"**: se registra en `src/nesting/registry.ts` implementando `NestEngine`
-  - [ ] e2e en Electron del flujo Nesting (hoy: tests unitarios + componente y prueba manual en navegador)
+  - [x] e2e en Electron del flujo Nesting (`e2e/nesting.spec.ts`: workers, plancha, separación y undo)
 - [ ] **Repeat marking** mejorado: array por filas/columnas fuera del diseño
 - [ ] **Contorno de máquina (machine contour)** para previsualizar el área real de trabajo
 
