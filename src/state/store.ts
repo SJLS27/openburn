@@ -11,6 +11,8 @@ import {
 import { DEFAULT_DEVICE, DEFAULT_OPTIMIZATION, type DeviceConfig, type JobPlan, type OptimizationSettings } from '@/gcode/types';
 import { isBedOrigin } from '@/gcode/origin';
 import type { TraceOptions } from '@/image/trace';
+import type { ExtractOptions } from '@/nesting/extract';
+import type { NestPart, NestResult } from '@/nesting/types';
 import type { LiveMeasure } from '@/workspace/measure';
 import type { SnapKind } from '@/workspace/snap';
 import { DEFAULT_SNAP_SETTINGS, loadSnapSettings, saveSnapSettings, type SnapSettings } from './snapSettings';
@@ -476,6 +478,10 @@ export interface WorkspaceApi {
   traceSelectedImage(options: TraceOptions): Promise<void>;
   applyMaskToImage(): Promise<void>;
   addTabs(tabWidth: number, spacing: number): void;
+  /** Nesting: rigid parts from the selection (or every object) in scene mm. */
+  collectNestParts(selectionOnly: boolean, options: ExtractOptions): { parts: NestPart[]; skipped: number };
+  /** Nesting: move the collected objects to a result's placements (one undo step). */
+  applyNestResult(result: NestResult, sheet: { x: number; y: number; width: number }): void;
   updateCursor(x: number, y: number): void;
   setStatus(text: string): void;
 }

@@ -147,6 +147,48 @@ GCode + estadísticas (tiempo, distancia, bounds)
 
 ---
 
+## 4b. Nesting (auto-arrange)
+
+`src/nesting/` empaqueta piezas en una plancha para dejar el mayor retal
+aprovechable. El núcleo **no conoce Fabric ni la UI**: solo polígonos en mm
+(Y hacia abajo).
+
+```
+WorkspaceController.collectNestParts ── extract.ts (Fabric → NestPart)
+        │
+NestingDialog ── runner.ts ── N × nest.worker.ts ── registry.ts → NestEngine.run
+        │                        (semilla y variante distintas por worker)
+WorkspaceController.applyNestResult (una sola entrada de undo)
+```
+
+- **Pieza** (`NestPart`): cada objeto de primer nivel (normalmente un grupo).
+  La capa de corte es la del contorno cerrado más grande; sus contornos
+  interiores son agujeros donde caben otras piezas. Los cerrados de otras capas
+  (grabados) y los textos se rellenan; los abiertos solo reservan su trazo. La
+  geometría se lee directamente de Fabric (comandos de path, puntos, rect,
+  elipse) con `calcTransformMatrix()`, así que coincide con lo dibujado.
+- **Colocación** (`Placement`): espejo opcional (x → −x), rotación horaria
+  `angle` y traslación, en coordenadas de escena. `applySceneTransform` la
+  compone con la transformación actual del objeto.
+- **Motor `grid`** (`engines/grid.ts`): rasteriza cada orientación en una
+  rejilla (≥ 0,2 mm, ≤ 1200 celdas por lado) de forma conservadora y dilatada
+  media separación, de modo que dos máscaras que no se solapan respetan siempre
+  la separación. Pasada voraz (piezas grandes primero, 12 orientaciones) y
+  después *late acceptance hill climbing* sobre orden, ángulo (paso de 5° en
+  rotación libre) y espejo, reanudando desde puntos de control para no
+  recolocar el prefijo que no cambia.
+- **Retal**: el motor siempre empaqueta hacia arriba-izquierda en un marco
+  interno; `frame.ts` elige la isometría (simetrías/transposición) que lleva el
+  retal al lado o esquina pedidos. Conjugar por una isometría nunca refleja una
+  pieza por sí sola.
+- **Otro motor**: implementar `NestEngine` y registrarlo en `registry.ts`; el
+  diálogo muestra el selector de motor en cuanto hay más de uno.
+- **V2 prevista**: `NestOptions.commonLine` / `NestResult.sharedEdges` (corte en
+  línea común) y `NestSheet.obstacles` (retales irregulares). Los motores
+  actuales los ignoran y la UI no los muestra.
+
+---
+
 ## 5. Comunicación con la máquina
 
 ```

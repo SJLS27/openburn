@@ -11,6 +11,8 @@ const pkg = JSON.parse(
 
 export default defineConfig({
   plugins: [react()],
+  // The nesting worker is an ES module (`new Worker(url, { type: 'module' })`).
+  worker: { format: 'es' },
   base: './',
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),

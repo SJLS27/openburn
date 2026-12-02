@@ -45,6 +45,9 @@ import { requestDiscardConfirmation } from '@/state/discardGuard';
 import { booleanObjects, isConvertible, objectToPathData } from '@/geometry/paperOps';
 import { offsetPathData } from '@/geometry/offset';
 import { objectContours } from '@/gcode/geometry';
+import { applySceneTransform, partFromObject, type ExtractOptions } from '@/nesting/extract';
+import { placementMatrix } from '@/nesting/geometry';
+import type { NestPart, NestResult } from '@/nesting/types';
 import { parseDxf } from '@/core/dxf';
 import { prepareSvgForImport, applySvgPhysicalSize } from '@/io/svg';
 import { findImageLayer } from './layers';
@@ -2337,6 +2340,73 @@ export class WorkspaceController implements WorkspaceApi {
   selectAll(): void {
     const objs = this.canvas.getObjects();
     this.reselect(objs);
+  }
+
+  // -------------------------------------------------------------------------
+  // Nesting (auto-arrange)
+  // -------------------------------------------------------------------------
+
+  /** Objects behind the parts handed to the nesting dialog, by part id. */
+  private nestObjects = new Map<string, FabricObject>();
+
+  collectNestParts(
+    selectionOnly: boolean,
+    options: ExtractOptions,
+  ): { parts: NestPart[]; skipped: number } {
+    const source = selectionOnly
+      ? this.canvas.getActiveObjects()
+      : this.canvas.getObjects().filter((o) => !this.isNodeHandle(o) && !o.excludeFromExport);
+    this.nestObjects = new Map();
+    const parts: NestPart[] = [];
+    let skipped = 0;
+    source.forEach((obj, i) => {
+      const id = `part-${i}`;
+      const part = partFromObject(obj, id, options);
+      if (!part) {
+        skipped += 1;
+        return;
+      }
+      this.nestObjects.set(id, obj);
+      parts.push(part);
+    });
+    return { parts, skipped };
+  }
+
+  /**
+   * Move the collected objects to their nested positions in one undo step.
+   * Parts that did not fit are lined up to the right of the sheet.
+   */
+  applyNestResult(result: NestResult, sheet: { x: number; y: number; width: number }): void {
+    const moved: FabricObject[] = [];
+    this.canvas.discardActiveObject();
+    for (const placement of result.placements) {
+      const obj = this.nestObjects.get(placement.partId);
+      if (!obj) continue;
+      applySceneTransform(obj, placementMatrix(placement));
+      moved.push(obj);
+    }
+    let cursorY = sheet.y;
+    for (const id of result.unplaced) {
+      const obj = this.nestObjects.get(id);
+      if (!obj) continue;
+      const r = obj.getBoundingRect();
+      obj.set({
+        left: (obj.left ?? 0) + sheet.x + sheet.width + 10 - r.left,
+        top: (obj.top ?? 0) + cursorY - r.top,
+      });
+      obj.setCoords();
+      cursorY += r.height + 5;
+      moved.push(obj);
+    }
+    if (moved.length === 0) return;
+    this.reselect(moved);
+    this.afterChange();
+    const pct = Math.round(result.utilization * 100);
+    this.setStatus(
+      result.unplaced.length > 0
+        ? `Nested ${result.placements.length} parts (${pct}% of the sheet), ${result.unplaced.length} did not fit`
+        : `Nested ${result.placements.length} parts (${pct}% of the sheet)`,
+    );
   }
 
   /** Ctrl+Shift+I — select everything that is not currently selected. */
