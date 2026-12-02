@@ -65,6 +65,12 @@ export interface AppState {
   snapSettings: SnapSettings;
   /** Keep the aspect ratio when scaling from the W/H fields or the corners */
   lockAspect: boolean;
+  /**
+   * How a click picks a shape: `stroke` only when it lands on drawn pixels
+   * (lets you reach shapes nested inside a bigger one's box),
+   * `bounds` anywhere inside the shape's bounding box (older behaviour).
+   */
+  clickSelection: ClickSelectionMode;
 
   zoom: number;
   selection: SelectionSnapshot | null;
@@ -89,6 +95,21 @@ export interface AppState {
 const DEVICE_KEY = 'openburn.device';
 const OPTIMIZATION_KEY = 'openburn.optimization';
 const LAYER_DEFAULTS_KEY = 'openburn.layerDefaults';
+export const CLICK_SELECTION_KEY = 'openburn.clickSelection';
+
+export type ClickSelectionMode = 'stroke' | 'bounds';
+export const DEFAULT_CLICK_SELECTION: ClickSelectionMode = 'stroke';
+
+export function loadClickSelection(
+  storage: Storage | null = typeof localStorage !== 'undefined' ? localStorage : null,
+): ClickSelectionMode {
+  try {
+    const raw = storage?.getItem(CLICK_SELECTION_KEY);
+    return raw === 'stroke' || raw === 'bounds' ? raw : DEFAULT_CLICK_SELECTION;
+  } catch {
+    return DEFAULT_CLICK_SELECTION;
+  }
+}
 
 /** Older documents only knew two corners, and a corrupted value must not break the job. */
 function normaliseDeviceOrigin(value: unknown): DeviceConfig['origin'] {
@@ -146,6 +167,7 @@ function initialState(): AppState {
     snapToGrid: snapSettings.enabled && snapSettings.grid,
     snapSettings,
     lockAspect: true,
+    clickSelection: loadClickSelection(),
     zoom: 1,
     selection: null,
     cursor: null,
@@ -191,6 +213,16 @@ class AppStore {
       snapSettings,
       snapToGrid: snapSettings.enabled && snapSettings.grid,
     });
+  }
+
+  /** Choose how a click picks shapes on the canvas; remembered across launches. */
+  setClickSelection(mode: ClickSelectionMode): void {
+    try {
+      localStorage.setItem(CLICK_SELECTION_KEY, mode);
+    } catch {
+      /* storage may be unavailable */
+    }
+    this.setState({ clickSelection: mode });
   }
 
   /** Flip the master snap switch (status-bar button). */

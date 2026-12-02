@@ -29,6 +29,7 @@ import {
   type TextAlign,
   type ToolId,
   type WorkspaceApi,
+  type ClickSelectionMode,
 } from '@/state/store';
 import { buildDocument, parseDocument, serializeDocument } from '@/core/serialize';
 import { HistoryBuffer } from './history';
@@ -108,6 +109,9 @@ const SELECTION_ACCENT = '#3f8fdd';
  * (the real cut width is decided by the machine, not the artwork).
  */
 const HAIRLINE_PX = 1;
+
+/** How close (screen pixels) a click must land to a stroke in 'stroke' click selection. */
+const CLICK_SELECTION_TOLERANCE_PX = 5;
 
 /** Space left for the viewport rulers (top band + left band) when fitting. */
 const RULER_INSET = 34;
@@ -215,6 +219,12 @@ export class WorkspaceController implements WorkspaceApi {
     this.canvas = new Canvas(this.fabricEl, {
       backgroundColor: 'transparent',
       preserveObjectStacking: true,
+      // 'stroke' click selection picks shapes by their drawn pixels (strokes,
+      // fills, letters), so a large shape or group does not
+      // swallow clicks aimed at smaller shapes nested inside its box.
+      // 'bounds' keeps the older bounding-box picking. See applyClickSelection.
+      perPixelTargetFind: state.clickSelection === 'stroke',
+      targetFindTolerance: CLICK_SELECTION_TOLERANCE_PX,
       selection: true,
       selectionColor: 'rgba(63,143,221,0.10)',
       selectionBorderColor: 'rgba(63,143,221,0.75)',
@@ -280,9 +290,16 @@ export class WorkspaceController implements WorkspaceApi {
     this.canvas.requestRenderAll();
   }
 
+  /** Switch between stroke (per-pixel) and bounding-box click picking. */
+  private applyClickSelection(mode: ClickSelectionMode): void {
+    const perPixel = mode === 'stroke';
+    if (this.canvas.perPixelTargetFind !== perPixel) this.canvas.perPixelTargetFind = perPixel;
+  }
+
   private onStoreChange = (): void => {
     const s = store.getState();
     this.applyAspectLock();
+    this.applyClickSelection(s.clickSelection);
     if (s.doc.layers !== this.lastLayers) {
       this.lastLayers = s.doc.layers;
       this.applyLayerStyles();
