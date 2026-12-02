@@ -5,6 +5,7 @@ import { useRecentFiles, clearRecentFiles } from '@/state/recentStore';
 import { Icon } from './icons';
 import { Modal, NumberField, useUnits, useWorkspace } from './common';
 import { ImageAdjustDialog, TabsDialog, TraceDialog } from './ImageToolsDialogs';
+import { NestingDialog } from './panels/NestingDialog';
 import {
   MATERIALS_UPDATED_EVENT,
   loadMaterials,
@@ -22,7 +23,8 @@ type DialogKind =
   | 'kerf'
   | 'image-adjust'
   | 'trace'
-  | 'tabs';
+  | 'tabs'
+  | 'nesting';
 
 interface MenuEntry {
   label?: string;
@@ -141,6 +143,8 @@ const MENUS: MenuDef[] = [
       { separator: true },
       { label: 'Distribute Horizontally', action: () => ws?.distribute('h'), disabled: selectionCount < 3 },
       { label: 'Distribute Vertically', action: () => ws?.distribute('v'), disabled: selectionCount < 3 },
+      { separator: true },
+      { label: 'Nesting…', dialog: 'nesting' },
       { separator: true },
       { label: 'Bring to Front', action: () => ws?.bringToFront(), disabled: !hasSelection },
       { label: 'Send to Back', action: () => ws?.sendToBack(), disabled: !hasSelection },
@@ -876,6 +880,7 @@ export function MenuBar() {
       {dialog === 'image-adjust' && <ImageAdjustDialog onClose={() => setDialog(null)} />}
       {dialog === 'trace' && <TraceDialog onClose={() => setDialog(null)} />}
       {dialog === 'tabs' && <TabsDialog onClose={() => setDialog(null)} />}
+      {dialog === 'nesting' && <NestingDialog onClose={() => setDialog(null)} />}
 
       {dialog === 'about' && (
         <Modal title="About OpenBurn" onClose={() => setDialog(null)} width={420}>
