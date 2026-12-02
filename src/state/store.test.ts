@@ -64,3 +64,28 @@ describe('state/store device migration', () => {
     expect(JSON.parse(localStorage.getItem(DEVICE_KEY) ?? '{}').origin).toBe('top-right');
   });
 });
+
+describe('click selection preference', () => {
+  it('defaults to stroke picking and survives a reload', async () => {
+    const { loadClickSelection, CLICK_SELECTION_KEY } = await import('./store');
+    const mem = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => void mem.set(k, v),
+    } as unknown as Storage;
+    expect(loadClickSelection(storage)).toBe('stroke');
+    mem.set(CLICK_SELECTION_KEY, 'bounds');
+    expect(loadClickSelection(storage)).toBe('bounds');
+    mem.set(CLICK_SELECTION_KEY, 'garbage');
+    expect(loadClickSelection(storage)).toBe('stroke');
+  });
+
+  it('setClickSelection updates state and storage', async () => {
+    const { store, CLICK_SELECTION_KEY } = await import('./store');
+    store.setClickSelection('bounds');
+    expect(store.getState().clickSelection).toBe('bounds');
+    expect(localStorage.getItem(CLICK_SELECTION_KEY)).toBe('bounds');
+    store.setClickSelection('stroke');
+    expect(store.getState().clickSelection).toBe('stroke');
+  });
+});

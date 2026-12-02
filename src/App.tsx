@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { store, useAppState } from '@/state/store';
+import { store, useAppState, type ClickSelectionMode } from '@/state/store';
 import type { WorkspaceController } from '@/workspace/WorkspaceController';
 import { MenuBar } from '@/ui/MenuBar';
 import {
@@ -309,6 +309,18 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
           />
           Snap to grid
         </label>
+      </div>
+      <div className="field-row">
+        <span className="field-label">Click select</span>
+        <select
+          className="input"
+          value={state.clickSelection}
+          title="How a click picks a shape on the canvas"
+          onChange={(e) => store.setClickSelection(e.target.value as ClickSelectionMode)}
+        >
+          <option value="stroke">On the line</option>
+          <option value="bounds">Inside the bounding box</option>
+        </select>
       </div>
 
       <h4 style={{ margin: '14px 0 8px' }}>Workspace</h4>
