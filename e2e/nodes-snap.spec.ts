@@ -99,8 +99,10 @@ async function drawRectanglePath(): Promise<void> {
     throw new Error(`rectangle not created: ${JSON.stringify(state)}`);
   }
   await page.keyboard.press('Escape');
-  // Select the rectangle and turn it into an editable path.
-  await page.mouse.click(cx, cy);
+  // Select the rectangle and turn it into an editable path. Click its left
+  // edge: with "On the line" click selection the empty inside of an unfilled
+  // shape lets clicks through.
+  await page.mouse.click(cx - 90, cy);
   await expect.poll(() => page.evaluate(
     () => (window as unknown as { __openburn: Controller }).__openburn.canvas.getActiveObjects().length,
   )).toBe(1);
