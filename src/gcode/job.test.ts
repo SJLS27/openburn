@@ -179,10 +179,11 @@ describe('buildJob images', () => {
 
 describe('buildJob device origin', () => {
   // A 10x10 square on a 100x80 bed: its top-left corner is (20, 10) and the
-  // bottom-right corner is (30, 20) in document coordinates.
+  // bottom-right corner is (30, 20) in document coordinates. No stroke, so
+  // left/top are the drawn outline itself (a stroke would push it inwards).
   async function planFor(origin: (typeof DEFAULT_DEVICE)['origin']) {
     const layer = layerWithMode('line');
-    const rect = new Rect({ left: 20, top: 10, width: 10, height: 10 });
+    const rect = new Rect({ left: 20, top: 10, width: 10, height: 10, strokeWidth: 0 });
     rect.set('layerId', layer.id);
     return buildJob({
       objects: [rect],
