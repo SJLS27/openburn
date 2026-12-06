@@ -168,6 +168,12 @@ UI (Laser/Move/Console)
   puertos (`select-serial-port`) al renderer por IPC (`serial:choose-port`); el
   diálogo `SerialPortDialog` responde con `serial:port-chosen`. La lógica de
   recomendación (USB primero, nunca `ttyS*`) está en `electron/serialPort.ts`.
+- **Fuera de la cama**: antes de *Start* y *Frame*, `bedOverflow`
+  (`src/gcode/bedBounds.ts`) pasa los límites del plan a coordenadas de máquina
+  según el origen configurado. Si el trabajo sale de la cama, `OutOfBedDialog`
+  explica cuánto y pide confirmación; con `forbidNegativeCoordinates` (Settings →
+  Device) las coordenadas negativas se rechazan: pasado el origen el cabezal
+  choca con el marco y pierde pasos.
 
 ---
 
