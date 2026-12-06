@@ -107,11 +107,24 @@ export interface SvgImportPrep {
   svg: string;
   widthMm: number | null;
   heightMm: number | null;
+  /**
+   * Millimetres per SVG user unit when the file states a physical size
+   * (mm, cm, in, pt, pc). Null for unitless or pixel sizes, whose physical
+   * size depends on the program that wrote them (96 or 72 DPI…).
+   */
+  mmPerUnit: number | null;
+}
+
+const ABSOLUTE_UNIT = /^\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s*(mm|cm|in|pt|pc)\s*$/i;
+
+/** True when an SVG length carries a physical unit (not px, %, em or none). */
+export function isAbsoluteLength(raw: string | null | undefined): boolean {
+  return !!raw && ABSOLUTE_UNIT.test(raw);
 }
 
 export function prepareSvgForImport(svg: string): SvgImportPrep {
   const tagMatch = svg.match(/<svg\b[^>]*>/i);
-  if (!tagMatch) return { svg, widthMm: null, heightMm: null };
+  if (!tagMatch) return { svg, widthMm: null, heightMm: null, mmPerUnit: null };
 
   const tag = tagMatch[0];
   const vb = readViewBox(tag);
@@ -137,7 +150,16 @@ export function prepareSvgForImport(svg: string): SvgImportPrep {
     next = setAttr(next, 'height', fmt(declaredHeight));
   }
 
-  return { svg: svg.replace(tag, next), widthMm, heightMm };
+  // Exact scale from the declaration: the width alone defines it (the height
+  // must agree unless the file uses preserveAspectRatio tricks).
+  const rawWidth = readAttr(tag, 'width') ?? readStyleProp(tag, 'width');
+  let mmPerUnit: number | null = null;
+  if (declaredWidth && isAbsoluteLength(rawWidth)) {
+    // Without a viewBox, user units are CSS pixels.
+    mmPerUnit = vb && vb.width > 0 ? declaredWidth / vb.width : MM_PER_INCH / CSS_PX_PER_INCH;
+  }
+
+  return { svg: svg.replace(tag, next), widthMm, heightMm, mmPerUnit };
 }
 
 

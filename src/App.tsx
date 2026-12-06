@@ -22,6 +22,8 @@ import { RecoveryDialog } from '@/ui/RecoveryDialog';
 import { WelcomeDialog } from '@/ui/WelcomeDialog';
 import { checkForUpdates } from '@/state/updateStore';
 import { DISCARD_CONFIRM_EVENT } from '@/state/discardGuard';
+import { IMPORT_SIZE_EVENT, type ImportSizeRequest } from '@/state/importSizeGuard';
+import { ImportSizeDialog } from '@/ui/ImportSizeDialog';
 import { AutosaveScheduler } from '@/state/autosave';
 import { refreshRecentFiles } from '@/state/recentStore';
 import { machine, useMachineSelector } from '@/serial/machine';
@@ -36,6 +38,7 @@ export default function App() {
   const [previewPlan, setPreviewPlan] = useState<JobPlan | null>(null);
   const [updateOpen, setUpdateOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [importSize, setImportSize] = useState<ImportSizeRequest | null>(null);
   const [welcomeOpen, setWelcomeOpen] = useState(false);
   const [recovery, setRecovery] = useState<OpenBurnAutosaveRecord | null>(null);
   const [recoveryBusy, setRecoveryBusy] = useState(false);
@@ -91,6 +94,12 @@ export default function App() {
     window.addEventListener('openburn:preview', onPreview);
     return () => window.removeEventListener('openburn:preview', onPreview);
   }, [controller]);
+
+  useEffect(() => {
+    const onAsk = (e: Event) => setImportSize((e as CustomEvent<ImportSizeRequest>).detail);
+    window.addEventListener(IMPORT_SIZE_EVENT, onAsk);
+    return () => window.removeEventListener(IMPORT_SIZE_EVENT, onAsk);
+  }, []);
 
   useEffect(() => {
     const onConfirm = () => setDiscardOpen(true);
@@ -236,6 +245,7 @@ export default function App() {
           />
         )}
         {discardOpen && <DiscardChangesDialog onClose={() => setDiscardOpen(false)} />}
+        {importSize && <ImportSizeDialog request={importSize} onDone={() => setImportSize(null)} />}
         {previewPlan && (
           <PreviewDialog
             plan={previewPlan}

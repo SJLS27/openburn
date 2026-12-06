@@ -47,6 +47,7 @@ import { offsetPathData } from '@/geometry/offset';
 import { objectContours } from '@/gcode/geometry';
 import { parseDxf } from '@/core/dxf';
 import { prepareSvgForImport, applySvgPhysicalSize } from '@/io/svg';
+import { requestImportSize } from '@/state/importSizeGuard';
 import { findImageLayer } from './layers';
 import { applyNumericSingle, resolveSizePatch } from './numeric';
 import { liveMeasure } from './measure';
@@ -1845,7 +1846,7 @@ export class WorkspaceController implements WorkspaceApi {
 
         if (kind === 'svg') {
           const text = await this.readDroppedText(file);
-          if (text) await this.importSvg(text, placed ? undefined : at);
+          if (text) await this.importSvg(text, placed ? undefined : at, file.name);
           placed = true;
           continue;
         }
@@ -2064,7 +2065,7 @@ export class WorkspaceController implements WorkspaceApi {
     if (!file) return;
     try {
       if (file.text && /\.svg$/i.test(file.name)) {
-        await this.importSvg(file.text);
+        await this.importSvg(file.text, undefined, file.name);
       } else if (file.text && /\.dxf$/i.test(file.name)) {
         this.importDxf(file.text);
       } else if (file.dataUrl) {
@@ -2077,13 +2078,14 @@ export class WorkspaceController implements WorkspaceApi {
     }
   }
 
-  private async importSvg(text: string, at?: { x: number; y: number }): Promise<void> {
+  private async importSvg(text: string, at?: { x: number; y: number }, fileName = 'This SVG'): Promise<void> {
     const prep = prepareSvgForImport(text);
     // Visible in DevTools: shows what the source SVG declared and the size we
     // apply, which makes scaling issues easy to diagnose.
     console.info(
       '[OpenBurn] SVG import:',
       `${prep.widthMm?.toFixed(2) ?? '?'} × ${prep.heightMm?.toFixed(2) ?? '?'} mm`,
+      prep.mmPerUnit ? `(${prep.mmPerUnit} mm per unit)` : '(no physical units)',
       text.match(/<svg\b[^>]*>/i)?.[0] ?? '(no root tag)',
     );
     const { objects, options } = await loadSVGFromString(prep.svg);
@@ -2092,7 +2094,6 @@ export class WorkspaceController implements WorkspaceApi {
       this.setStatus('No shapes found in SVG');
       return;
     }
-    const layer = this.activeLayer();
     let target: FabricObject;
     if (valid.length === 1) {
       target = valid[0];
@@ -2100,20 +2101,37 @@ export class WorkspaceController implements WorkspaceApi {
       target = util.groupSVGElements(valid, options);
     }
     target.setCoords();
-    this.scaleToPhysicalSize(target, prep.widthMm, prep.heightMm);
+
+    // The file's own units win. Without them the real size is unknown: ask.
+    let mmPerUnit = prep.mmPerUnit;
+    if (!mmPerUnit) {
+      const box = target.getBoundingRect();
+      const choice = await requestImportSize({
+        fileName,
+        width: box.width,
+        height: box.height,
+        bed: { ...store.getState().doc.bed },
+      });
+      if (!choice) {
+        this.setStatus('SVG import cancelled');
+        return;
+      }
+      mmPerUnit = choice.mmPerUnit;
+      if (choice.enlargeBed) store.setBed(choice.enlargeBed.width, choice.enlargeBed.height);
+    }
+    this.scaleByUnit(target, mmPerUnit);
+
+    const layer = this.activeLayer();
     this.canvas.add(target);
     this.assignLayerDeep(target, layer.id);
-    this.fitImported(target);
+    const fits = this.placeOnBed(target);
     this.placeImportedAt([target], at);
     target.setCoords();
     this.canvas.setActiveObject(target);
     this.zoomToFitSelection();
     this.afterChange();
     this.syncSelection();
-    const size = target.getBoundingRect();
-    this.setStatus(
-      `SVG imported — ${size.width.toFixed(1)} × ${size.height.toFixed(1)} mm`,
-    );
+    this.setStatus(this.importedSizeStatus('SVG', target, fits));
   }
 
   private importDxf(text: string, at?: { x: number; y: number }): void {
@@ -2125,8 +2143,10 @@ export class WorkspaceController implements WorkspaceApi {
       obj.setCoords();
     }
     const first = objects[0];
+    let fits = true;
     if (first) {
-      this.fitImported(first);
+      // DXF coordinates are in the drawing units ($INSUNITS): keep them.
+      fits = this.placeOnBed(first);
       this.placeImportedAt(objects, at);
       first.setCoords();
       this.canvas.setActiveObject(first);
@@ -2134,7 +2154,7 @@ export class WorkspaceController implements WorkspaceApi {
     }
     this.afterChange();
     this.syncSelection();
-    this.setStatus('DXF imported');
+    this.setStatus(first ? this.importedSizeStatus('DXF', first, fits) : 'DXF imported');
   }
 
   private async importImage(dataUrl: string, at?: { x: number; y: number }): Promise<void> {
@@ -2164,29 +2184,18 @@ export class WorkspaceController implements WorkspaceApi {
   }
 
   /**
-   * Force an imported object to a physical size in mm. The SVG is parsed at
-   * viewBox scale (1) so this is the only scaling applied to the artwork.
+   * Scale freshly parsed SVG artwork (1 file unit = 1 canvas unit) to
+   * millimetres, keeping its top-left corner.
    */
-  private scaleToPhysicalSize(obj: FabricObject, widthMm: number | null, heightMm: number | null): void {
-    if (!widthMm || !heightMm || widthMm <= 0 || heightMm <= 0) return;
+  private scaleByUnit(obj: FabricObject, mmPerUnit: number): void {
+    if (!Number.isFinite(mmPerUnit) || mmPerUnit <= 0 || Math.abs(mmPerUnit - 1) < 1e-12) return;
     obj.setCoords();
     const before = obj.getBoundingRect();
-    if (before.width <= 0 || before.height <= 0) return;
-
-    const sx = widthMm / before.width;
-    const sy = heightMm / before.height;
-    if (!Number.isFinite(sx) || !Number.isFinite(sy) || sx <= 0 || sy <= 0) return;
-
-    // Keep the artwork's aspect ratio if the declared size disagrees with it.
-    const scale = Math.min(sx, sy);
-    if (Math.abs(scale - 1) < 1e-6) return;
-
     obj.set({
-      scaleX: (obj.scaleX ?? 1) * scale,
-      scaleY: (obj.scaleY ?? 1) * scale,
+      scaleX: (obj.scaleX ?? 1) * mmPerUnit,
+      scaleY: (obj.scaleY ?? 1) * mmPerUnit,
     });
     obj.setCoords();
-
     // Scaling happens around the origin; restore the original top-left corner.
     const after = obj.getBoundingRect();
     obj.set({
@@ -2210,29 +2219,36 @@ export class WorkspaceController implements WorkspaceApi {
     }
   }
 
-  private fitImported(obj: FabricObject): void {
+  /**
+   * Bring imported artwork onto the bed without ever resizing it: a laser
+   * file's dimensions are the parts' real dimensions. Returns false when it
+   * is larger than the bed (it is then placed at the bed's top-left corner).
+   */
+  private placeOnBed(obj: FabricObject): boolean {
     const bed = store.getState().doc.bed;
+    obj.setCoords();
     const b = obj.getBoundingRect();
-    if (b.width <= 0 || b.height <= 0) return;
-    const maxW = bed.width;
-    const maxH = bed.height;
-    let scale = 1;
-    if (b.width > maxW || b.height > maxH) {
-      scale = Math.min(maxW / b.width, maxH / b.height) * 0.95;
-    }
-    if (scale !== 1) {
-      obj.set({
-        scaleX: (obj.scaleX ?? 1) * scale,
-        scaleY: (obj.scaleY ?? 1) * scale,
-        left: 0,
-        top: 0,
-      });
+    if (b.width <= 0 || b.height <= 0) return true;
+    const fits = b.width <= bed.width + 1e-6 && b.height <= bed.height + 1e-6;
+    if (!fits) {
+      obj.set({ left: (obj.left ?? 0) - b.left, top: (obj.top ?? 0) - b.top });
     } else if (b.left < 0 || b.top < 0 || b.left + b.width > bed.width || b.top + b.height > bed.height) {
+      const margin = Math.min(5, (bed.width - b.width) / 2, (bed.height - b.height) / 2);
       obj.set({
-        left: (obj.left ?? 0) - b.left + 5,
-        top: (obj.top ?? 0) - b.top + 5,
+        left: (obj.left ?? 0) - b.left + Math.max(0, margin),
+        top: (obj.top ?? 0) - b.top + Math.max(0, margin),
       });
     }
+    obj.setCoords();
+    return fits;
+  }
+
+  private importedSizeStatus(kind: string, obj: FabricObject, fits: boolean): string {
+    const size = obj.getBoundingRect();
+    const text = `${kind} imported — ${size.width.toFixed(1)} × ${size.height.toFixed(1)} mm`;
+    if (fits) return text;
+    const bed = store.getState().doc.bed;
+    return `${text}, larger than the ${bed.width} × ${bed.height} mm bed: move parts onto the bed before cutting`;
   }
 
   private assignLayerDeep(obj: FabricObject, layerId: string): void {
@@ -4165,7 +4181,7 @@ export class WorkspaceController implements WorkspaceApi {
   }): Promise<boolean> {
     for (const file of payload.files ?? []) {
       if (file.type === 'image/svg+xml' || /\.svg$/i.test(file.name)) {
-        await this.importSvg(await file.text());
+        await this.importSvg(await file.text(), undefined, file.name);
         this.setStatus('Pasted SVG from clipboard');
         return true;
       }
