@@ -51,7 +51,8 @@ test('warns before a job that goes to negative coordinates', async () => {
   await page.locator('#panel-laser').getByRole('button', { name: /Start/ }).click();
   const dialog = page.locator('.dialog', { hasText: 'Outside the work area' });
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText('X goes down to −20.0 mm');
+  // About 20 mm: the cut follows the drawn outline, half a display stroke inside left/top.
+  await expect(dialog).toContainText(/X goes down to −(19\.\d|20\.0) mm/);
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('#panel-laser').getByRole('button', { name: /Stop/ })).toBeDisabled();
