@@ -192,6 +192,6 @@ Formatos:
 | `.lbrn` | ✅ | ✅ | Intercambio LightBurn (legado) |
 | `.lbrn2` | ✅ | ✅ | Intercambio LightBurn (actual) |
 | `.svg` | ✅ | ✅ | Vectorial |
-| `.dxf` | ✅ (LINE/LWPOLYLINE/POLYLINE/CIRCLE/ARC/TEXT) | — | CAD |
+| `.dxf` | ✅ (LINE/LWPOLYLINE/POLYLINE/CIRCLE/ARC/ELLIPSE/SPLINE/TEXT) | — | CAD |
 | `.png/.jpg/.gif/.bmp/.webp` | ✅ | — | Raster (imagen) |
 | `.nc/.gcode` | — | ✅ | GCode GRBL |
