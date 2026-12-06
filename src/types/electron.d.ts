@@ -115,6 +115,11 @@ declare global {
     recent: OpenBurnRecentApi;
     updater?: OpenBurnUpdaterApi;
     serial?: OpenBurnSerialApi;
+    /**
+     * Window close: the main process asks first. `handler` resolves true to
+     * close; returns an unsubscribe function. Missing in older builds.
+     */
+    onCloseRequest?(handler: () => Promise<boolean>): () => void;
     platform: string;
     isElectron: boolean;
   }

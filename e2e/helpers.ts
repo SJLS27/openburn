@@ -23,6 +23,9 @@ export function launchEnv(profile: string): Record<string, string> {
   }
   env.NODE_ENV = 'production';
   env.OPENBURN_USER_DATA_DIR = profile;
+  // Specs close the app with unsaved edits in afterAll; e2e/close-guard.spec.ts
+  // turns the prompt back on to test it.
+  env.OPENBURN_NO_CLOSE_PROMPT = '1';
   return env;
 }
 

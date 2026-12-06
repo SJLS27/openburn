@@ -21,7 +21,7 @@ import { DiscardChangesDialog } from '@/ui/DiscardChangesDialog';
 import { RecoveryDialog } from '@/ui/RecoveryDialog';
 import { WelcomeDialog } from '@/ui/WelcomeDialog';
 import { checkForUpdates } from '@/state/updateStore';
-import { DISCARD_CONFIRM_EVENT } from '@/state/discardGuard';
+import { DISCARD_CONFIRM_EVENT, requestDiscardConfirmation } from '@/state/discardGuard';
 import { AutosaveScheduler } from '@/state/autosave';
 import { refreshRecentFiles } from '@/state/recentStore';
 import { machine, useMachineSelector } from '@/serial/machine';
@@ -187,9 +187,14 @@ export default function App() {
   }, [state.doc.meta.name, state.dirty]);
 
   useEffect(() => {
+    // Desktop: the main process asks before closing the window, and the same
+    // Save / Discard / Cancel dialog as for opening a file answers it.
+    return window.openburn?.onCloseRequest?.(() => requestDiscardConfirmation());
+  }, []);
+
+  useEffect(() => {
     // In the browser the native prompt is useful; in Electron it would cancel
-    // the close without asking, so unsaved work is recovered from the autosave
-    // draft instead (see RecoveryDialog).
+    // the close without asking, so the main process asks instead (see above).
     if (import.meta.env.DEV || window.openburn?.isElectron) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       if (store.getState().dirty) {

@@ -29,6 +29,7 @@ import {
   systemFontConfigDirs,
 } from './fontFallback';
 import { registerAutosaveHandlers } from './autosave';
+import { createCloseGuard, setActiveCloseGuard } from './closeGuard';
 import {
   grantPath,
   isPathAllowed,
@@ -128,7 +129,36 @@ function createWindow() {
   // A reloaded renderer starts without permissions again.
   mainWindow.webContents.on('did-start-loading', () => resetAllowedPaths());
 
+  // Ask the renderer before closing so unsaved changes are not lost silently.
+  const win = mainWindow;
+  const closeGuard = createCloseGuard({
+    askRenderer: () => win.webContents.send('app:close-requested'),
+    close: () => win.close(),
+  });
+  setActiveCloseGuard(closeGuard);
+  win.on('close', (event) => closeGuard.onWindowClose(event));
+  win.webContents.on('did-start-loading', () => closeGuard.rendererGone());
+  win.webContents.on('render-process-gone', () => closeGuard.rendererGone());
+  // End-to-end tests close the app with unsaved edits on purpose.
+  const promptOnClose = process.env.OPENBURN_NO_CLOSE_PROMPT !== '1';
+  const onReady = (e: Electron.IpcMainEvent) => {
+    if (promptOnClose && e.sender === win.webContents) closeGuard.rendererReady();
+  };
+  const onConfirm = (e: Electron.IpcMainEvent) => {
+    if (e.sender === win.webContents) closeGuard.confirm();
+  };
+  const onGone = (e: Electron.IpcMainEvent) => {
+    if (e.sender === win.webContents) closeGuard.rendererGone();
+  };
+  ipcMain.on('app:close-guard-ready', onReady);
+  ipcMain.on('app:close-guard-gone', onGone);
+  ipcMain.on('app:close-confirmed', onConfirm);
+
   mainWindow.on('closed', () => {
+    ipcMain.removeListener('app:close-guard-ready', onReady);
+    ipcMain.removeListener('app:close-guard-gone', onGone);
+    ipcMain.removeListener('app:close-confirmed', onConfirm);
+    setActiveCloseGuard(null);
     mainWindow = null;
   });
 

@@ -145,6 +145,23 @@ const api = {
     choosePort: (requestId: number, portId: string | null): void =>
       ipcRenderer.send('serial:port-chosen', requestId, portId),
   },
+  /**
+   * Window close: the main process asks before closing. `handler` decides
+   * (e.g. Save / Discard / Cancel) and resolves true to close the window.
+   */
+  onCloseRequest: (handler: () => Promise<boolean>): (() => void) => {
+    const listener = () => {
+      void handler().then((ok) => {
+        ipcRenderer.send(ok ? 'app:close-confirmed' : 'app:close-guard-ready');
+      });
+    };
+    ipcRenderer.on('app:close-requested', listener);
+    ipcRenderer.send('app:close-guard-ready');
+    return () => {
+      ipcRenderer.removeListener('app:close-requested', listener);
+      ipcRenderer.send('app:close-guard-gone');
+    };
+  },
   platform: process.platform,
   isElectron: true,
 };
