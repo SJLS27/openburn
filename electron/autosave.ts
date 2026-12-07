@@ -6,6 +6,11 @@ export interface AutosaveRecord {
   document: unknown;
   filePath: string | null;
   savedAt: string;
+  /**
+   * Written on purpose when the window closed with "Autosave on close": the
+   * next start restores it silently. Absent for drafts left by a crash.
+   */
+  closedOnPurpose?: boolean;
 }
 
 const AUTOSAVE_FILE = 'autosave.json';
@@ -25,6 +30,7 @@ export function normalizeAutosaveRecord(input: unknown): AutosaveRecord | null {
     document: record.document,
     filePath: record.filePath ?? null,
     savedAt: record.savedAt,
+    ...(record.closedOnPurpose === true ? { closedOnPurpose: true } : {}),
   };
 }
 

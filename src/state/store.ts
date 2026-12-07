@@ -83,12 +83,27 @@ export interface AppState {
   showPreview: boolean;
   beginnerMode: boolean;
   device: DeviceConfig;
+  /**
+   * Desktop: closing with unsaved changes keeps them as an autosave draft that
+   * is restored on the next start (true), or asks Save / Discard / Cancel.
+   */
+  autosaveOnClose: boolean;
   optimization: OptimizationSettings;
 }
 
 const DEVICE_KEY = 'openburn.device';
 const OPTIMIZATION_KEY = 'openburn.optimization';
 const LAYER_DEFAULTS_KEY = 'openburn.layerDefaults';
+const AUTOSAVE_ON_CLOSE_KEY = 'openburn.autosaveOnClose';
+
+/** On by default: the draft-and-restore behaviour the app always had. */
+function loadAutosaveOnClose(): boolean {
+  try {
+    return localStorage.getItem(AUTOSAVE_ON_CLOSE_KEY) !== 'false';
+  } catch {
+    return true;
+  }
+}
 
 /** Older documents only knew two corners, and a corrupted value must not break the job. */
 function normaliseDeviceOrigin(value: unknown): DeviceConfig['origin'] {
@@ -157,6 +172,7 @@ function initialState(): AppState {
     showPreview: false,
     beginnerMode: false,
     device: loadDevice(),
+    autosaveOnClose: loadAutosaveOnClose(),
     optimization: loadOptimization(),
   };
 }
@@ -281,6 +297,15 @@ class AppStore {
       /* storage may be unavailable */
     }
     this.setState({ device });
+  }
+
+  setAutosaveOnClose(on: boolean): void {
+    try {
+      localStorage.setItem(AUTOSAVE_ON_CLOSE_KEY, String(on));
+    } catch {
+      /* storage may be unavailable */
+    }
+    this.setState({ autosaveOnClose: on });
   }
 
   updateOptimization(patch: Partial<OptimizationSettings>): void {

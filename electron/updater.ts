@@ -1,5 +1,6 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { execFileSync } from 'node:child_process';
+import { allowAppClose } from './closeGuard';
 import {
   autoUpdater,
   type ProgressInfo,
@@ -196,7 +197,12 @@ export function initUpdater(): void {
   ipcMain.handle('updater:install', () => {
     if (state.status !== 'downloaded') return false;
     // isSilent = false, isForceRunAfter = true: run the app again after install.
-    setImmediate(() => autoUpdater.quitAndInstall(false, true));
+    setImmediate(() => {
+      // The update restarts the app: skip the unsaved-changes prompt (the
+      // autosave draft is still offered on the next start).
+      allowAppClose();
+      autoUpdater.quitAndInstall(false, true);
+    });
     return true;
   });
 }
