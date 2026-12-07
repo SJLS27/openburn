@@ -117,6 +117,12 @@ export interface DeviceConfig {
   origin: BedOrigin;
   /** Home the machine before each job */
   homeBeforeJob: boolean;
+  /**
+   * Refuse to start a job or a frame that would move the head to negative
+   * machine coordinates (past the origin corner). Off: the user is warned and
+   * may continue.
+   */
+  forbidNegativeCoordinates: boolean;
   /** Reorder cut segments to minimise travel */
   optimizeTravel: boolean;
   /** Z axis available (required for Focus Test and per-object Z offsets) */
@@ -137,6 +143,7 @@ export const DEFAULT_DEVICE: DeviceConfig = {
   laserMode: 'M4',
   origin: 'bottom-left',
   homeBeforeJob: false,
+  forbidNegativeCoordinates: false,
   optimizeTravel: true,
   zAxisEnabled: false,
   zFeedRate: 300,

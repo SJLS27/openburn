@@ -403,6 +403,18 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
         />
         Home before each job ($H)
       </label>
+      <label
+        className="checkbox"
+        style={{ marginTop: 6 }}
+        title="Past the origin the head runs into the frame and skips steps"
+      >
+        <input
+          type="checkbox"
+          checked={state.device.forbidNegativeCoordinates === true}
+          onChange={(e) => store.updateDevice({ forbidNegativeCoordinates: e.target.checked })}
+        />
+        Refuse jobs that go to negative coordinates (past the origin)
+      </label>
       <label className="checkbox" style={{ marginTop: 6 }}>
         <input
           type="checkbox"

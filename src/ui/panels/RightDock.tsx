@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { store, useAppState } from '@/state/store';
 import { PALETTE_COLORS, type LayerDef } from '@/types/document';
 import { machine, useMachine, type MachineStatus } from '@/serial/machine';
-import { formatDuration } from '@/gcode/types';
+import { formatDuration, type JobBounds } from '@/gcode/types';
+import { bedOverflow, describeOverflow, type BedOverflow } from '@/gcode/bedBounds';
+import { OutOfBedDialog } from '../OutOfBedDialog';
 import { OptimizationDialog } from './OptimizationDialog';
 import { Icon } from '../icons';
 import { Field, Modal, NumberField, OriginSelect, Panel, ToolButton, useUnits, useWorkspace } from '../common';
@@ -404,6 +406,11 @@ function LaserPanel() {
   const [error, setError] = useState<string | null>(null);
   const [cutSelected, setCutSelected] = useState(false);
   const [optOpen, setOptOpen] = useState(false);
+  const [outOfBed, setOutOfBed] = useState<{
+    kind: 'job' | 'frame';
+    overflow: BedOverflow;
+    run: () => void;
+  } | null>(null);
 
   useEffect(() => {
     void machine.refreshPorts();
@@ -435,17 +442,33 @@ function LaserPanel() {
       ws.setStatus('Nothing to send — check layer output and geometry');
       return;
     }
-    plan.warnings.slice(0, 3).forEach((w) => machine.logInfo(`Warning: ${w}`));
-    machine.startPlan(plan, 'job');
-    ws.setStatus(`Job started — ${formatDuration(plan.timeSeconds)} estimated`);
+    const run = () => {
+      plan.warnings.slice(0, 3).forEach((w) => machine.logInfo(`Warning: ${w}`));
+      machine.startPlan(plan, 'job');
+      ws.setStatus(`Job started — ${formatDuration(plan.timeSeconds)} estimated`);
+    };
+    guardBed('job', plan.bounds, run);
   };
 
   const frame = () => {
     const plan = ws?.generateFrameJob();
     if (plan) {
-      machine.startPlan(plan, 'frame');
-      ws?.setStatus('Framing selection');
+      guardBed('frame', plan.bounds, () => {
+        machine.startPlan(plan, 'frame');
+        ws?.setStatus('Framing selection');
+      });
     }
+  };
+
+  /** Run straight away when the moves stay on the bed, otherwise ask first. */
+  const guardBed = (kind: 'job' | 'frame', bounds: JobBounds, run: () => void) => {
+    const overflow = bedOverflow(bounds, state.doc.bed, device.origin);
+    if (!overflow) {
+      run();
+      return;
+    }
+    machine.logInfo(`Warning: the ${kind} leaves the bed. ${describeOverflow(overflow).join(' ')}`);
+    setOutOfBed({ kind, overflow, run });
   };
 
   return (
@@ -596,6 +619,19 @@ function LaserPanel() {
         </p>
       </Panel>
       {optOpen && <OptimizationDialog onClose={() => setOptOpen(false)} />}
+      {outOfBed && (
+        <OutOfBedDialog
+          kind={outOfBed.kind}
+          overflow={outOfBed.overflow}
+          forbidNegative={device.forbidNegativeCoordinates === true}
+          onCancel={() => setOutOfBed(null)}
+          onProceed={() => {
+            const pending = outOfBed;
+            setOutOfBed(null);
+            pending.run();
+          }}
+        />
+      )}
     </div>
   );
 }
