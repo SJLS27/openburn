@@ -1383,3 +1383,27 @@ input[type='color'].layer-swatch::-webkit-color-swatch {
   font-size: 12.5px;
   color: var(--text);
 }
+
+/* ------------------------------------------------------------ import size */
+
+.import-size-option {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-bottom: 8px;
+  cursor: pointer;
+}
+
+.import-size-option input[type='radio'] {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+
+.import-size-warning {
+  border-top: 1px solid var(--border-soft);
+  margin-top: 4px;
+}
+
+.import-size-alert {
+  color: var(--yellow);
+}

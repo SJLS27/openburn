@@ -183,6 +183,26 @@ Formatos:
 
 ---
 
+## 2b. Tamaño al importar SVG y DXF
+
+Las dimensiones de un archivo para láser son las dimensiones reales de las
+piezas, así que la importación **nunca las cambia por su cuenta**:
+
+- **SVG con unidades físicas** (`width`/`height` en mm, cm, in, pt o pc): la
+  escala es exactamente `ancho declarado / ancho del viewBox` mm por unidad
+  (`prepareSvgForImport().mmPerUnit`). CorelDRAW, por ejemplo, declara
+  `866.422mm` para un viewBox de `86642.22`: 0,01 mm por unidad.
+- **SVG sin unidades** (o en `px`, cuya equivalencia depende del programa): el
+  diálogo *Size of the imported drawing* pregunta: 96 DPI (Inkscape,
+  navegadores), 72 DPI (Illustrator, algunas exportaciones de CorelDRAW/PDF),
+  un ancho exacto, o ajustar a la cama (avisando de que las piezas pierden sus
+  medidas reales). Si el resultado es mayor que la cama, ofrece agrandarla.
+- **DXF**: las coordenadas están en las unidades de `$INSUNITS` y se conservan.
+- Un dibujo mayor que la cama se coloca en su esquina superior izquierda a
+  tamaño real y la barra de estado lo avisa.
+
+---
+
 ## 3. Tabla rápida de formatos
 
 | Extensión | Lectura | Escritura | Uso |
