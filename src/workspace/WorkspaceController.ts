@@ -3,6 +3,7 @@ import {
   Canvas,
   Circle,
   Ellipse,
+  FabricText,
   FabricImage,
   FabricObject,
   Group,
@@ -49,7 +50,15 @@ import { parseDxf } from '@/core/dxf';
 import { prepareSvgForImport, applySvgPhysicalSize } from '@/io/svg';
 import { findImageLayer } from './layers';
 import { applyNumericSingle, resolveSizePatch } from './numeric';
-import { liveMeasure } from './measure';
+import {
+  liveMeasure,
+  measureBetween,
+  measureTargets,
+  shapeMetrics,
+  snapMeasurePoint,
+  type MeasureTargets,
+} from './measure';
+import { mmToDisplay } from '@/core/units';
 import { addGuide, guideAt, guideShapes, guideTargets, snapToGuide } from './guides';
 import {
   buildPath,
@@ -290,6 +299,8 @@ export class WorkspaceController implements WorkspaceApi {
     }
     if (s.tool !== this.lastTool) {
       this.lastTool = s.tool;
+      if (s.tool !== 'measure') this.clearMeasureTool();
+      this.setMeasureMode(s.tool === 'measure');
       this.updateCursorStyle();
       if (s.tool === 'node') this.rebuildNodeHandles();
       else this.clearNodeHandles();
@@ -393,6 +404,10 @@ export class WorkspaceController implements WorkspaceApi {
         return;
       }
       const tool = store.getState().tool;
+      if (tool === 'measure') {
+        if (e.button === 0) this.startMeasureTool(this.canvas.getScenePoint(e), opt.target ?? null, e.altKey);
+        return;
+      }
       if (this.isDrawTool(tool)) {
         this.beginDraw(tool, this.canvas.getScenePoint(e));
       }
@@ -437,6 +452,7 @@ export class WorkspaceController implements WorkspaceApi {
       const p = this.canvas.getScenePoint(e);
       if (this.mirrorMode || this.rotate2Mode) this.handleTransformMove(p);
       if (this.drawing) this.updateDraw(p);
+      if (this.measuring?.dragging) this.moveMeasureTool(p, e.altKey);
       const now = performance.now();
       if (now - this.lastCursorPush > 50) {
         this.lastCursorPush = now;
@@ -471,6 +487,7 @@ export class WorkspaceController implements WorkspaceApi {
         return;
       }
       if (this.drawing) this.finishDraw();
+      if (this.measuring?.dragging) this.endMeasureTool();
     });
 
     const sync = () => this.syncSelection();
@@ -908,6 +925,212 @@ export class WorkspaceController implements WorkspaceApi {
     this.canvas.requestRenderAll();
   }
 
+  // -------------------------------------------------------------------------
+  // Measure tool
+  // -------------------------------------------------------------------------
+
+  /**
+   * The current measurement: an editor overlay (never saved, cut or undone)
+   * that stays on screen until the next measurement, Escape or another tool.
+   */
+  private measuring: {
+    start: Point;
+    end: Point;
+    target: FabricObject | null;
+    dragging: boolean;
+    objects: FabricObject[];
+  } | null = null;
+
+  /** Snap targets from the shapes' real geometry, built when a measure starts. */
+  private measureSnapTargets: MeasureTargets | null = null;
+
+  private buildMeasureTargets(): MeasureTargets {
+    const contours = this.canvas
+      .getObjects()
+      .filter((o) => o.visible !== false && !this.isNodeHandle(o) && !this.isAuxiliaryObject(o))
+      .flatMap((o) => objectContours(o));
+    return measureTargets(contours);
+  }
+
+  /**
+   * Measuring snaps to the shapes' nodes, edge midpoints, centres and edges
+   * (their real geometry, not their bounding boxes), even when snapping is
+   * off; Alt measures freely.
+   */
+  private measureSnap(p: Point, free: boolean): Point {
+    if (free || !this.measureSnapTargets) {
+      this.setSnapHint(null);
+      return p;
+    }
+    const radius = store.getState().snapSettings.radiusPx / Math.max(this.canvas.getZoom(), 0.0001);
+    const hit = snapMeasurePoint(p, this.measureSnapTargets, radius);
+    this.setSnapHint(hit && hit.kind !== 'edge' ? { kind: hit.kind, x: hit.point.x, y: hit.point.y } : null);
+    return hit ? new Point(hit.point.x, hit.point.y) : p;
+  }
+
+  private measureMode = false;
+
+  /** Measuring must never select or drag the shapes it is measuring. */
+  private setMeasureMode(on: boolean): void {
+    if (on === this.measureMode) return;
+    this.measureMode = on;
+    if (on) {
+      this.canvas.discardActiveObject();
+      this.syncSelection();
+    }
+    this.canvas.selection = !on;
+    this.canvas.skipTargetFind = on;
+    this.canvas.requestRenderAll();
+  }
+
+  private startMeasureTool(raw: Point, target: FabricObject | null, free: boolean): void {
+    this.clearMeasureTool();
+    this.measureSnapTargets = this.buildMeasureTargets();
+    const start = this.measureSnap(raw, free);
+    const usable = target && !this.isAuxiliaryObject(target) && !this.isNodeHandle(target) ? target : null;
+    this.measuring = { start, end: start, target: usable, dragging: true, objects: [] };
+    this.drawMeasureTool();
+  }
+
+  private moveMeasureTool(raw: Point, free: boolean): void {
+    if (!this.measuring) return;
+    this.measuring.end = this.measureSnap(raw, free);
+    this.drawMeasureTool();
+  }
+
+  private endMeasureTool(): void {
+    const m = this.measuring;
+    if (!m) return;
+    m.dragging = false;
+    this.setSnapHint(null);
+    const zoom = this.canvas.getZoom() || 1;
+    // A click (no drag) on a shape measures the shape itself.
+    if (Math.hypot(m.end.x - m.start.x, m.end.y - m.start.y) * zoom < 3) {
+      const shape = m.target ?? this.shapeAt(m.start);
+      if (shape) this.measureShapeTool(shape);
+      else this.clearMeasureTool();
+      return;
+    }
+    this.drawMeasureTool();
+  }
+
+  /**
+   * The shape under a point: the one whose outline is closest (within the snap
+   * radius), otherwise the smallest one whose box contains the point.
+   */
+  private shapeAt(p: Point): FabricObject | null {
+    const radius = store.getState().snapSettings.radiusPx / Math.max(this.canvas.getZoom(), 0.0001);
+    let best: FabricObject | null = null;
+    let bestD = radius;
+    let boxed: FabricObject | null = null;
+    let boxedArea = Infinity;
+    for (const obj of this.canvas.getObjects()) {
+      if (obj.visible === false || this.isNodeHandle(obj) || this.isAuxiliaryObject(obj)) continue;
+      const b = obj.getBoundingRect();
+      if (p.x < b.left - radius || p.x > b.left + b.width + radius || p.y < b.top - radius || p.y > b.top + b.height + radius) continue;
+      const hit = snapMeasurePoint(p, measureTargets(objectContours(obj), Infinity), radius);
+      if (hit) {
+        const d = Math.hypot(hit.point.x - p.x, hit.point.y - p.y);
+        if (d <= bestD) {
+          best = obj;
+          bestD = d;
+        }
+      }
+      const inside = p.x >= b.left && p.x <= b.left + b.width && p.y >= b.top && p.y <= b.top + b.height;
+      if (inside && b.width * b.height < boxedArea) {
+        boxed = obj;
+        boxedArea = b.width * b.height;
+      }
+    }
+    return best ?? boxed;
+  }
+
+  private measureShapeTool(obj: FabricObject): void {
+    const metrics = shapeMetrics(objectContours(obj));
+    if (!metrics) {
+      this.clearMeasureTool();
+      this.setStatus('Nothing to measure on this shape');
+      return;
+    }
+    const units = store.getState().doc.units;
+    const u = (mm: number) => `${mmToDisplay(mm, units).toFixed(2)}`;
+    const area =
+      metrics.area !== null
+        ? ` · area ${(units === 'mm' ? metrics.area : metrics.area / (25.4 * 25.4)).toFixed(1)} ${units}²`
+        : ' · open';
+    const text = `${u(metrics.width)} × ${u(metrics.height)} ${units} · perimeter ${u(metrics.perimeter)} ${units}${area}`;
+    const b = obj.getBoundingRect();
+    this.showMeasureOverlay([], text, new Point(b.left + b.width / 2, b.top), 'above');
+    this.setStatus(`Shape: ${text}`);
+  }
+
+  private drawMeasureTool(): void {
+    const m = this.measuring;
+    if (!m) return;
+    const r = measureBetween(m.start, m.end);
+    const units = store.getState().doc.units;
+    const u = (mm: number) => mmToDisplay(mm, units).toFixed(2);
+    const text = `${u(r.length)} ${units} · ΔX ${u(r.dx)} · ΔY ${u(r.dy)} · ${r.angle.toFixed(1)}°`;
+    const zoom = this.canvas.getZoom() || 1;
+    const line = new Line([m.start.x, m.start.y, m.end.x, m.end.y], {
+      stroke: '#e0b84a',
+      strokeWidth: 1.5 / zoom,
+      strokeDashArray: [6 / zoom, 4 / zoom],
+    });
+    const tick = (p: Point) =>
+      new Circle({ left: p.x, top: p.y, radius: 3 / zoom, originX: 'center', originY: 'center', fill: '#e0b84a', strokeWidth: 0 });
+    this.showMeasureOverlay(
+      [line, tick(m.start), tick(m.end)],
+      text,
+      new Point((m.start.x + m.end.x) / 2, (m.start.y + m.end.y) / 2),
+      'beside',
+    );
+    this.setStatus(`Measure: ${text}`);
+  }
+
+  /** Replace the overlay objects; they are helpers, not document content. */
+  private showMeasureOverlay(shapes: FabricObject[], text: string, at: Point, place: 'beside' | 'above'): void {
+    const m = this.measuring;
+    if (!m) return;
+    const previous = this.suppressHistory;
+    this.suppressHistory = true;
+    m.objects.forEach((o) => this.canvas.remove(o));
+    const zoom = this.canvas.getZoom() || 1;
+    const label = new FabricText(text, {
+      left: at.x,
+      top: at.y - (place === 'above' ? 6 / zoom : 0),
+      originX: 'center',
+      originY: place === 'above' ? 'bottom' : 'top',
+      fontSize: 12 / zoom,
+      fontFamily: 'Inter, system-ui, sans-serif',
+      fill: '#1b1c1f',
+      backgroundColor: '#e0b84a',
+      padding: 3 / zoom,
+    });
+    if (place === 'beside') label.set({ top: at.y + 8 / zoom });
+    m.objects = [...shapes, label];
+    for (const o of m.objects) {
+      o.set({ selectable: false, evented: false, excludeFromExport: true, objectCaching: false });
+      (o as FabricObject & { isAuxiliary?: boolean }).isAuxiliary = true;
+      this.canvas.add(o);
+    }
+    this.suppressHistory = previous;
+    this.canvas.requestRenderAll();
+  }
+
+  private clearMeasureTool(): void {
+    const m = this.measuring;
+    if (!m) return;
+    this.measuring = null;
+    this.measureSnapTargets = null;
+    const previous = this.suppressHistory;
+    this.suppressHistory = true;
+    m.objects.forEach((o) => this.canvas.remove(o));
+    this.suppressHistory = previous;
+    this.setSnapHint(null);
+    this.canvas.requestRenderAll();
+  }
+
   private beginDraw(tool: ToolId, raw: Point): void {
     const p = this.snapDrawPoint(raw, 'start');
     const layer = this.activeLayer();
@@ -980,15 +1203,6 @@ export class WorkspaceController implements WorkspaceApi {
         objectCaching: false,
       });
       obj = poly;
-    } else if (tool === 'measure') {
-      obj = new Line([p.x, p.y, p.x, p.y], {
-        stroke: '#e0b84a',
-        strokeDashArray: [4, 3],
-        strokeUniform: true,
-        strokeWidth: this.hairlineWidth(),
-        objectCaching: false,
-      });
-      (obj as FabricObject & { isMeasure?: boolean }).isMeasure = true;
     }
 
     if (obj) {
@@ -1031,13 +1245,9 @@ export class WorkspaceController implements WorkspaceApi {
       const rx = Math.abs(s.x - start.x) / 2;
       const ry = Math.abs(s.y - start.y) / 2;
       (obj as Ellipse).set({ left: cx - rx, top: cy - ry, rx, ry });
-    } else if (d.tool === 'line' || d.tool === 'measure') {
+    } else if (d.tool === 'line') {
       const line = obj as Line;
       line.set({ x1: start.x, y1: start.y, x2: s.x, y2: s.y });
-      if (d.tool === 'measure') {
-        const len = Math.hypot(s.x - start.x, s.y - start.y);
-        this.setStatus(`Length: ${len.toFixed(2)} mm`);
-      }
     } else if (d.tool === 'polygon') {
       const radius = Math.hypot(s.x - start.x, s.y - start.y);
       const poly = this.buildPolygon(store.getState().polygonSides, radius, start);
@@ -1131,7 +1341,7 @@ export class WorkspaceController implements WorkspaceApi {
   private selectionLineLength(objs: FabricObject[]): number | undefined {
     if (objs.length !== 1) return undefined;
     const obj = objs[0];
-    const isLine = obj instanceof Line || (obj as FabricObject & { isMeasure?: boolean }).isMeasure;
+    const isLine = obj instanceof Line;
     if (!isLine) return undefined;
     const scale = obj.getTotalObjectScaling();
     return (obj.width || 0) * ((Math.abs(scale.x) + Math.abs(scale.y)) / 2);
@@ -3238,7 +3448,7 @@ export class WorkspaceController implements WorkspaceApi {
   async generateJob(cutSelectionOnly: boolean): Promise<JobPlan> {
     const s = store.getState();
     const objs = (cutSelectionOnly ? this.canvas.getActiveObjects() : this.canvas.getObjects()).filter(
-      (o) => !this.isNodeHandle(o),
+      (o) => !this.isNodeHandle(o) && !this.isAuxiliaryObject(o),
     );
     return buildJob({
       objects: objs,
@@ -4464,6 +4674,7 @@ export class WorkspaceController implements WorkspaceApi {
     }
 
     if (e.key === 'Escape') {
+      this.clearMeasureTool();
       if (this.drawing) {
         if (this.drawing.obj) this.canvas.remove(this.drawing.obj);
         this.drawing = null;

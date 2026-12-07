@@ -102,6 +102,15 @@ FabricObject.customProperties = ['layerId', 'cutOverride', 'imageAdjust'];
   selección (`applyDragSnap`, con guías rojas) y al arrastrar un nodo
   (`moveAnchorHandle`). Los objetos se identifican con `objectId` para que nada
   se enganche a sí mismo.
+- **Herramienta Medir** (`M`): la medida es un overlay del editor
+  (`isAuxiliary`, `excludeFromExport`), nunca entra en el documento, el
+  historial ni el trabajo. Se ancla a la geometría real de las formas
+  (`measureTargets`/`snapMeasurePoint` en `measure.ts`: nodos, puntos medios de
+  tramos rectos, centros y el punto más cercano de un borde) aunque el snapping
+  esté desactivado; `Alt` mide libremente. Muestra longitud, ΔX, ΔY y ángulo y
+  se queda en pantalla hasta la siguiente medida, `Esc` u otra herramienta. Un
+  clic sin arrastrar sobre una forma muestra su ancho, alto, perímetro y área.
+  Mientras está activa no se seleccionan ni arrastran objetos.
 - Las preferencias viven en `snapSettings` (`src/state/snapSettings.ts`),
   versionadas y persistidas en `openburn.snap`; el antiguo booleano
   `snapToGrid` se mantiene sincronizado como `enabled && grid`.
