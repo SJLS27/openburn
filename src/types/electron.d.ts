@@ -41,11 +41,13 @@ declare global {
     document: unknown;
     filePath: string | null;
     savedAt: string;
+    /** Kept on close with "Autosave on close" (not left by a crash). */
+    closedOnPurpose?: boolean;
   }
 
   interface OpenBurnAutosaveApi {
     read(): Promise<OpenBurnAutosaveRecord | null>;
-    write(record: { document: unknown; filePath: string | null }): Promise<boolean>;
+    write(record: { document: unknown; filePath: string | null; closedOnPurpose?: boolean }): Promise<boolean>;
     clear(): Promise<boolean>;
   }
 

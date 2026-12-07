@@ -247,10 +247,15 @@ src/App.tsx ── AutosaveScheduler (debounce 2 s / flush 30 s) ──► IPC '
   proyectos y el cierre de la ventana.
 - **Cierre de la ventana**: `electron/closeGuard.ts` retiene el evento `close`
   mientras el renderer tenga un manejador registrado (`onCloseRequest` en el
-  preload) y le pide confirmación; el renderer responde con la misma
-  confirmación de descartes. Sin renderer (cargando, caído) la ventana se cierra
-  como antes. La instalación de una actualización lo salta, y los e2e lo
-  desactivan con `OPENBURN_NO_CLOSE_PROMPT=1` salvo `e2e/close-guard.spec.ts`.
+  preload) y le pregunta. Con *Autosave on close* (Settings → General, activo
+  por defecto, `openburn.autosaveOnClose`) el renderer escribe el borrador
+  marcado `closedOnPurpose` y cierra sin preguntar; el siguiente arranque lo
+  restaura sin diálogo. Desactivado, responde la confirmación Guardar /
+  Descartar / Cancelar; *Descartar* borra el borrador para que no reaparezca.
+  Un borrador sin la marca (caída de la app) sigue abriendo `RecoveryDialog`.
+  Sin renderer (cargando, caído) la ventana se cierra como antes. La
+  instalación de una actualización lo salta, y los e2e lo desactivan con
+  `OPENBURN_NO_CLOSE_PROMPT=1` salvo `e2e/close-guard.spec.ts`.
 - **Perfiles aislados**: `OPENBURN_USER_DATA_DIR` redirige todo el estado del
   main (ventana, borradores, recientes); los e2e lo apuntan a un directorio
   temporal para no tocar la configuración real.

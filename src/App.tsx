@@ -126,10 +126,36 @@ export default function App() {
     const api = window.openburn?.autosave;
     if (!controller || !api) return;
 
+    // Set when the window is closing: the last draft (or its removal) is final.
+    let closing = false;
     const scheduler = new AutosaveScheduler(async () => {
       const s = store.getState();
-      if (!s.dirty) return;
+      if (!s.dirty || closing) return;
       await api.write({ document: controller.snapshotDocument(), filePath: s.filePath });
+    });
+
+    // Desktop close (electron/closeGuard.ts): with "Autosave on close" the
+    // work is kept as a draft and restored on the next start; otherwise the
+    // same Save / Discard / Cancel dialog as for opening a file decides.
+    const offClose = window.openburn?.onCloseRequest?.(async () => {
+      const s = store.getState();
+      if (!s.dirty) return true;
+      if (s.autosaveOnClose) {
+        scheduler.cancel();
+        // Marked as kept on purpose: restored silently on the next start
+        // (a draft left by a crash still asks).
+        closing = true;
+        await api.write({ document: controller.snapshotDocument(), filePath: s.filePath, closedOnPurpose: true });
+        return true;
+      }
+      const ok = await requestDiscardConfirmation();
+      if (ok && store.getState().dirty) {
+        // Discarded: the draft must not come back on the next start.
+        closing = true;
+        scheduler.cancel();
+        await api.clear();
+      }
+      return ok;
     });
 
     let wasDirty = store.getState().dirty;
@@ -155,6 +181,7 @@ export default function App() {
     window.addEventListener('beforeunload', flush);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
+      offClose?.();
       unsubscribe();
       window.removeEventListener('beforeunload', flush);
       document.removeEventListener('visibilitychange', onVisibility);
@@ -176,6 +203,20 @@ export default function App() {
     }
   };
 
+  // "Autosave on close": work kept when the window closed comes back on its
+  // own. A crash draft, or a failed restore, still shows the dialog.
+  const [autoRestoreTried, setAutoRestoreTried] = useState(false);
+  const silentRestore = !!recovery?.closedOnPurpose && state.autosaveOnClose;
+  useEffect(() => {
+    if (!recovery?.closedOnPurpose || !controller || autoRestoreTried || !store.getState().autosaveOnClose) return;
+    setAutoRestoreTried(true);
+    void controller.applyRecoveredDocument(recovery.document, recovery.filePath).then((ok) => {
+      if (!ok) return;
+      setRecovery(null);
+      controller.setStatus('Restored the unsaved work from the last session');
+    });
+  }, [recovery, controller, autoRestoreTried]);
+
   const discardDraft = async () => {
     await window.openburn?.autosave.clear();
     setRecovery(null);
@@ -185,12 +226,6 @@ export default function App() {
   useEffect(() => {
     document.title = `${state.doc.meta.name || 'Untitled'}${state.dirty ? ' *' : ''} — OpenBurn`;
   }, [state.doc.meta.name, state.dirty]);
-
-  useEffect(() => {
-    // Desktop: the main process asks before closing the window, and the same
-    // Save / Discard / Cancel dialog as for opening a file answers it.
-    return window.openburn?.onCloseRequest?.(() => requestDiscardConfirmation());
-  }, []);
 
   useEffect(() => {
     // In the browser the native prompt is useful; in Electron it would cancel
@@ -232,7 +267,7 @@ export default function App() {
         {deviceOpen && <DeviceSettingsDialog onClose={() => setDeviceOpen(false)} />}
         {updateOpen && <UpdateDialog onClose={() => setUpdateOpen(false)} />}
         {welcomeOpen && !recovery && <WelcomeDialog onClose={() => setWelcomeOpen(false)} />}
-        {recovery && (
+        {recovery && (!silentRestore || autoRestoreTried) && (
           <RecoveryDialog
             record={recovery}
             busy={recoveryBusy}
@@ -316,6 +351,20 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
         </label>
       </div>
 
+      {window.openburn?.isElectron && (
+        <label
+          className="checkbox"
+          style={{ margin: '6px 0 10px' }}
+          title="Off: closing with unsaved changes asks Save / Discard / Cancel"
+        >
+          <input
+            type="checkbox"
+            checked={state.autosaveOnClose}
+            onChange={(e) => store.setAutosaveOnClose(e.target.checked)}
+          />
+          Autosave on close (unsaved work comes back on the next start)
+        </label>
+      )}
       <h4 style={{ margin: '14px 0 8px' }}>Workspace</h4>
       <div className="field-row">
         <span className="field-label">Width</span>

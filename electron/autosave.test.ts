@@ -79,4 +79,12 @@ describe('electron/autosave', () => {
     expect(autosave.read()).toBeNull();
     expect(fs.existsSync(file)).toBe(false);
   });
+
+  it('keeps the "closed on purpose" mark only when it is exactly true', async () => {
+    const { normalizeAutosaveRecord } = await import('./autosave');
+    const base = { document: { format: 'openburn' }, filePath: null, savedAt: '2026-12-07T10:00:00Z' };
+    expect(normalizeAutosaveRecord({ ...base, closedOnPurpose: true })?.closedOnPurpose).toBe(true);
+    expect(normalizeAutosaveRecord({ ...base, closedOnPurpose: 'yes' })).not.toHaveProperty('closedOnPurpose');
+    expect(normalizeAutosaveRecord(base)).not.toHaveProperty('closedOnPurpose');
+  });
 });

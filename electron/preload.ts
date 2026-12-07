@@ -42,6 +42,8 @@ export interface AutosaveRecord {
   document: unknown;
   filePath: string | null;
   savedAt: string;
+  /** Kept on close with "Autosave on close" (not left by a crash). */
+  closedOnPurpose?: boolean;
 }
 
 /** A font face installed on the system, as returned by `fonts:list`. */
