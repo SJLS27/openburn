@@ -91,3 +91,12 @@ describe('Shape Properties panel', () => {
     expect(store.getState().dirty).toBe(false);
   });
 });
+
+it('shares the selected graphics option with preview and export across panel remounts', async () => {
+  const panel = render(<RightDock />);
+  await userEvent.click(screen.getByLabelText('Cut selected graphics'));
+  expect(store.getState().cutSelectionOnly).toBe(true);
+  panel.unmount();
+  render(<RightDock />);
+  expect(screen.getByLabelText('Cut selected graphics')).toBeChecked();
+});

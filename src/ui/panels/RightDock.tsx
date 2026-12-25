@@ -402,7 +402,6 @@ function LaserPanel() {
   const [port, setPort] = useState('auto');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [cutSelected, setCutSelected] = useState(false);
   const [optOpen, setOptOpen] = useState(false);
 
   useEffect(() => {
@@ -430,7 +429,7 @@ function LaserPanel() {
 
   const start = async () => {
     if (!ws) return;
-    const plan = await ws.generateJob(cutSelected);
+    const plan = await ws.generateJob();
     if (plan.segments.length === 0) {
       ws.setStatus('Nothing to send — check layer output and geometry');
       return;
@@ -568,8 +567,8 @@ function LaserPanel() {
           <label className="checkbox">
             <input
               type="checkbox"
-              checked={cutSelected}
-              onChange={(e) => setCutSelected(e.target.checked)}
+              checked={state.cutSelectionOnly}
+              onChange={(e) => store.setState({ cutSelectionOnly: e.target.checked })}
             />
             Cut selected graphics
           </label>

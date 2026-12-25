@@ -83,6 +83,7 @@ export interface AppState {
   showPreview: boolean;
   beginnerMode: boolean;
   device: DeviceConfig;
+  cutSelectionOnly: boolean;
   optimization: OptimizationSettings;
 }
 
@@ -157,6 +158,7 @@ function initialState(): AppState {
     showPreview: false,
     beginnerMode: false,
     device: loadDevice(),
+    cutSelectionOnly: false,
     optimization: loadOptimization(),
   };
 }
@@ -462,7 +464,7 @@ export interface WorkspaceApi {
   setStartPoint(): void;
   traceImage(): void;
   applyCutPreview(): void;
-  generateJob(cutSelectionOnly: boolean): Promise<JobPlan>;
+  generateJob(cutSelectionOnly?: boolean): Promise<JobPlan>;
   generateFrameJob(): JobPlan | null;
   exportGcode(cutSelectionOnly?: boolean): Promise<void>;
   clearCutOverride(): void;

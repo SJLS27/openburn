@@ -80,7 +80,7 @@ const MENUS: MenuDef[] = [
       { separator: true },
       { label: 'Import…', shortcut: 'Ctrl+I', action: () => void ws?.importFile() },
       { label: 'Export SVG…', action: () => void ws?.exportSvg() },
-      { label: 'Export GCode…', shortcut: 'Ctrl+E', action: () => void ws?.exportGcode(false) },
+      { label: 'Export GCode…', shortcut: 'Ctrl+E', action: () => void ws?.exportGcode() },
       { label: 'Export LightBurn (.lbrn)…', action: () => void ws?.saveLightBurn('lbrn') },
       { label: 'Export LightBurn 2 (.lbrn2)…', action: () => void ws?.saveLightBurn('lbrn2') },
       { separator: true },

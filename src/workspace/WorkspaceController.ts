@@ -3235,7 +3235,7 @@ export class WorkspaceController implements WorkspaceApi {
     this.setStatus('Generating toolpath preview…');
   }
 
-  async generateJob(cutSelectionOnly: boolean): Promise<JobPlan> {
+  async generateJob(cutSelectionOnly = store.getState().cutSelectionOnly): Promise<JobPlan> {
     const s = store.getState();
     const objs = (cutSelectionOnly ? this.canvas.getActiveObjects() : this.canvas.getObjects()).filter(
       (o) => !this.isNodeHandle(o),
@@ -3264,9 +3264,9 @@ export class WorkspaceController implements WorkspaceApi {
     );
   }
 
-  async exportGcode(cutSelectionOnly = false): Promise<void> {
+  async exportGcode(cutSelectionOnly?: boolean): Promise<void> {
     const plan = await this.generateJob(cutSelectionOnly);
-    if (plan.gcode.length === 0) {
+    if (plan.segments.length === 0) {
       this.setStatus('Nothing to export — check layer output');
       return;
     }
@@ -4431,7 +4431,7 @@ export class WorkspaceController implements WorkspaceApi {
           return;
         case 'e':
           e.preventDefault();
-          void this.exportGcode(false);
+          void this.exportGcode();
           return;
         case '0':
           e.preventDefault();
