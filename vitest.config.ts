@@ -18,6 +18,7 @@ const pkg = JSON.parse(
 const DOM_TESTS = [
   'src/ui/**/*.test.{ts,tsx}',
   'src/workspace/textStyle.test.ts',
+  'src/workspace/document.test.ts',
   'src/state/{store,updateStore,recentStore,autosave}.test.ts',
   // Uses `window.setTimeout` for log batching.
   'src/serial/machine.test.ts',

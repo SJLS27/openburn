@@ -184,6 +184,9 @@ export class WorkspaceController implements WorkspaceApi {
   private suppressPasteUntil = 0;
 
   private history = new HistoryBuffer();
+  private documentGeneration = 0;
+  private savingGeneration: number | null = null;
+  private canvasRevision = 0;
   private currentSnapshot = '';
   private suppressHistory = false;
   private editingText = false;
@@ -1671,12 +1674,15 @@ export class WorkspaceController implements WorkspaceApi {
 
   private afterChange(): void {
     if (this.suppressHistory || this.editingText) return;
+    this.canvasRevision++;
     store.markDirty(true);
     if (this.historyTimer) window.clearTimeout(this.historyTimer);
     this.historyTimer = window.setTimeout(() => this.commitHistory(), 160);
   }
 
   private commitHistory(): void {
+    if (this.historyTimer !== null) window.clearTimeout(this.historyTimer);
+    this.historyTimer = null;
     if (this.suppressHistory || this.editingText) return;
     const snap = this.snapshot();
     if (snap === this.currentSnapshot) return;
@@ -1686,6 +1692,7 @@ export class WorkspaceController implements WorkspaceApi {
   }
 
   private async loadSnapshot(json: string): Promise<void> {
+    this.canvasRevision++;
     this.suppressHistory = true;
     try {
       const vpt = this.canvas.viewportTransform;
@@ -1790,12 +1797,12 @@ export class WorkspaceController implements WorkspaceApi {
   }
 
   /** Re-open a project from a known path (recent files, command line, drop). */
-  async openPath(filePath: string): Promise<void> {
+  async openPath(filePath: string, pickedText?: string): Promise<void> {
     const api = window.openburn;
     if (!api) return;
     const name = filePath.split(/[\\/]/).pop() ?? filePath;
     try {
-      const text = await api.readFile(filePath);
+      const text = pickedText ?? await api.readFile(filePath);
       if (/\.(lbrn|lbrn2)$/i.test(name)) {
         const result = await parseLightBurn(text);
         await this.applyLightBurnImport(result, baseName(name));
@@ -1904,9 +1911,11 @@ export class WorkspaceController implements WorkspaceApi {
   ): Promise<void> {
     this.cancelTransformMode();
     this.suppressHistory = true;
+    const renderOnAddRemove = this.canvas.renderOnAddRemove;
     try {
-      store.replaceDocument(doc, filePath);
       await this.canvas.loadFromJSON(doc.canvas as Record<string, unknown>);
+      this.documentGeneration++;
+      store.replaceDocument(doc, filePath);
       this.applyLayerStyles();
       this.currentSnapshot = this.snapshot();
       this.history.clear();
@@ -1922,6 +1931,7 @@ export class WorkspaceController implements WorkspaceApi {
       this.zoomToPage(false);
       this.syncSelection();
     } finally {
+      this.canvas.renderOnAddRemove = renderOnAddRemove;
       this.suppressHistory = false;
     }
   }
@@ -1930,7 +1940,7 @@ export class WorkspaceController implements WorkspaceApi {
     const file = await pickProject();
     if (!file) return;
     if (file.path) {
-      await this.openPath(file.path);
+      await this.openPath(file.path, file.text);
       return;
     }
     if (!file.text) return;
@@ -2041,22 +2051,38 @@ export class WorkspaceController implements WorkspaceApi {
   }
 
   async saveDocument(saveAs = false): Promise<void> {
+    const generation = this.documentGeneration;
+    if (this.savingGeneration === generation || this.suppressHistory) {
+      this.setStatus('Wait for the current file operation to finish');
+      return;
+    }
+    if (this.historyTimer !== null) this.commitHistory();
     const s = store.getState();
+    const revision = this.canvasRevision;
     const doc = this.snapshotDocument();
-    const path = await saveProjectFile(
-      s.doc.meta.name || 'Untitled',
-      serializeDocument(doc),
-      saveAs ? null : s.filePath,
-    );
-    if (!path) return;
-    store.setState({
-      doc: { ...doc, meta: { ...doc.meta, name: baseName(path) } },
-      filePath: path,
-      dirty: false,
-    });
-    await addRecentFile(path);
-    this.currentSnapshot = this.snapshot();
-    this.setStatus('Saved');
+    this.savingGeneration = generation;
+    try {
+      const path = await saveProjectFile(
+        s.doc.meta.name || 'Untitled',
+        serializeDocument(doc),
+        saveAs ? null : s.filePath,
+      );
+      if (!path || generation !== this.documentGeneration) return;
+
+      // Store edits replace doc, while Fabric edits mutate the live canvas.
+      const current = store.getState().doc;
+      const changed = current !== s.doc || this.canvasRevision !== revision;
+      const latest = changed ? current : doc;
+      store.setState({
+        doc: { ...latest, meta: { ...latest.meta, name: baseName(path) } },
+        filePath: path,
+        dirty: changed,
+      });
+      this.setStatus(changed ? 'Saved, newer changes are still unsaved' : 'Saved');
+      await addRecentFile(path);
+    } finally {
+      if (this.savingGeneration === generation) this.savingGeneration = null;
+    }
   }
 
   async importFile(): Promise<void> {
