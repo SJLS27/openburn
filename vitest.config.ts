@@ -22,6 +22,7 @@ const DOM_TESTS = [
   // Uses `window.setTimeout` for log batching.
   'src/serial/machine.test.ts',
   'src/io/lightburn.test.ts',
+  'src/workspace/selectionOutput.test.ts',
   'src/gcode/job.test.ts',
   'src/gcode/job.bench.test.ts',
 ];

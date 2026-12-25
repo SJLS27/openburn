@@ -76,7 +76,7 @@ export default function App() {
       controller.setStatus('Generating toolpath preview…');
       window.setTimeout(async () => {
         try {
-          const plan = await controller.generateJob(false);
+          const plan = await controller.generateJob();
           setPreviewPlan(plan);
           controller.setStatus(
             plan.warnings.length
