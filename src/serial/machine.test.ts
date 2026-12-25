@@ -31,8 +31,13 @@ class FakeTransport implements Transport {
     this.data.add(h);
     return () => this.data.delete(h);
   }
-  onClose() {
-    return () => undefined;
+  private closes = new Set<() => void>();
+  onClose(handler: () => void) {
+    this.closes.add(handler);
+    return () => this.closes.delete(handler);
+  }
+  close(): void {
+    this.closes.forEach((handler) => handler());
   }
   reply(text: string): void {
     this.data.forEach((h) => h(text));
@@ -104,5 +109,78 @@ describe('machine controller dialects', () => {
     const t = await connect('grbl');
     vi.advanceTimersByTime(260);
     expect(t.writes).toEqual(['?']);
+  });
+
+  it('resets only the controller whose job was stopped', async () => {
+    const old = await connect('grbl');
+    machine.runMacro(['G1 X5']);
+    machine.stopJob();
+    const next = await connect('grbl');
+    vi.advanceTimersByTime(150);
+    expect(next.writes).toEqual([]);
+    expect(old.writes.slice(-2)).toEqual(['!', '\x18']);
+  });
+
+  it('keeps the next job out of a pending soft reset', async () => {
+    const t = await connect('grbl');
+    machine.runMacro(['G1 X1']);
+    machine.stopJob();
+    machine.runMacro(['G1 X2']);
+    expect(t.writes).not.toContain('G1 X2\n');
+    vi.advanceTimersByTime(120);
+    machine.runMacro(['G1 X3']);
+    expect(t.writes.slice(-2)).toEqual(['\x18', 'G1 X3\n']);
+  });
+
+  it('only attaches the latest of two concurrent connection requests', async () => {
+    const [first, second] = await Promise.all([connect('grbl'), connect('grbl')]);
+    first.close();
+    machine.sendCommand('G90');
+    expect(second.writes).toEqual(['G90\n']);
+  });
+
+  it('ignores replies and close events from a previous port', async () => {
+    const old = await connect('grbl');
+    const next = await connect('grbl');
+    machine.runMacro(['G1 X5']);
+    old.reply('ok\n');
+    old.close();
+    expect(machine.getState()).toMatchObject({ connected: true, jobActive: true });
+    next.reply('ok\n');
+    expect(machine.getState().lastJob?.completed).toBe(true);
+  });
+
+  it('discards partial lines and live values when a device disappears', async () => {
+    const old = await connect('grbl');
+    old.reply('<Run|FS:600,500>\nALARM:');
+    old.close();
+    expect(machine.getState()).toMatchObject({ feed: 0, spindle: 0 });
+    const next = await connect('grbl');
+    next.reply('1\n');
+    expect(machine.getState().status).toBe('idle');
+  });
+
+  it('ignores a late write failure on a replaced port', async () => {
+    const old = await connect('grbl');
+    let reject!: (err: Error) => void;
+    vi.spyOn(old, 'write').mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }));
+    machine.sendCommand('G90');
+    await connect('grbl');
+    reject(new Error('Port closed'));
+    await Promise.resolve();
+    expect(machine.getState().connected).toBe(true);
+  });
+
+  it('retains the alarm when aborting an active job', async () => {
+    const t = await connect('grbl');
+    machine.runMacro(['G1 X5']);
+    t.reply('ALARM:1\n');
+    expect(machine.getState()).toMatchObject({ status: 'alarm', jobActive: false });
+  });
+
+  it.each([['Door:0', 'door'], ['Hold:1', 'hold']])('reports %s with its substate', async (raw, status) => {
+    const t = await connect('grbl');
+    t.reply('<' + raw + '|FS:0,0>\n');
+    expect(machine.getState().status).toBe(status);
   });
 });
