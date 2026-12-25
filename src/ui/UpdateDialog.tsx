@@ -3,6 +3,7 @@ import { Modal } from './common';
 import { Icon } from './icons';
 import {
   checkForUpdates,
+  downloadUpdate,
   installUpdate,
   useUpdateState,
 } from '@/state/updateStore';
@@ -65,12 +66,12 @@ export function UpdateBanner({ onOpen }: { onOpen: () => void }) {
           </>
         ) : (
           <>
-            OpenBurn <strong>{state.version}</strong> is available — starting download…
+            OpenBurn <strong>{state.version}</strong> is available.
           </>
         )}
       </span>
 
-      {(state.status === 'downloading' || state.status === 'available') && (
+      {state.status === 'downloading' && (
         <Progress percent={state.percent} />
       )}
 
@@ -130,10 +131,11 @@ export function UpdateDialog({ onClose }: { onClose: () => void }) {
       body = (
         <>
           <p style={{ marginTop: 0 }}>
-            OpenBurn <strong>{state.version}</strong> is available. It is downloading in the
-            background.
+            OpenBurn <strong>{state.version}</strong> is available.
           </p>
-          <Progress percent={0} />
+          {window.openburn?.platform === 'win32' && (
+            <p className="hint">Windows installers are unsigned. Only download updates you trust.</p>
+          )}
           {state.releaseNotes && (
             <div className="update-notes">{state.releaseNotes}</div>
           )}
@@ -200,7 +202,7 @@ export function UpdateDialog({ onClose }: { onClose: () => void }) {
     default:
       body = (
         <p className="hint" style={{ margin: 0 }}>
-          Automatic updates keep OpenBurn current with the latest fixes and features.
+          OpenBurn checks for updates at startup. You decide when to download and install them.
         </p>
       );
   }
@@ -215,6 +217,11 @@ export function UpdateDialog({ onClose }: { onClose: () => void }) {
           <span className="hint grow" style={{ marginRight: 'auto' }}>
             Current version: {state.currentVersion}
           </span>
+          {state.status === 'available' && (
+            <button type="button" className="btn primary" onClick={() => void downloadUpdate()}>
+              Download
+            </button>
+          )}
           {state.status === 'error' && (
             <button type="button" className="btn" disabled={busy} onClick={retry}>
               Try again

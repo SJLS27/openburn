@@ -185,7 +185,7 @@ src/ui/UpdateDialog.tsx      banner de progreso + diálogo "Restart & install"
 ```
 
 - Solo se activa con `app.isPackaged`. En Linux exige la build **AppImage** (`APPIMAGE` definido); Flatpak y los paquetes de distro se actualizan desde su propia tienda.
-- `autoDownload = true` y `autoInstallOnAppQuit = true`: la descarga arranca al detectar la versión y el usuario decide cuándo reiniciar. `quitAndInstall(false, true)` reabre la app tras instalar.
+- Con autoDownload y autoInstallOnAppQuit desactivados, **Download** inicia la descarga y **Restart & install** aplica el cambio. Cerrar la app no instala la nueva versión.
 - El feed se define en `build.publish` (GitHub Releases). `.github/workflows/release.yml` compila y publica al empujar un tag `v*`, incluidos `latest.yml` / `latest-*.yml`.
 - La comprobación de arranque se retrasa 5 s para no competir con el primer render; **Help → Check for Updates…** (menú nativo y menú in-app) lanza una comprobación manual y abre el diálogo.
 - El main cachea el último estado: si el renderer se suscribe tarde, `updater:get-state` hidrata el store.

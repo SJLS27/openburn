@@ -180,7 +180,7 @@ Detalle completo en [CHANGELOG.md](CHANGELOG.md).
 - **Pantalla de bienvenida** con nuevo, abrir y recientes.
 - **Archivos recientes**, drag & drop de proyectos/SVG/DXF/imágenes en el punto
   donde se sueltan, tamaño de ventana persistente e historial acotado.
-- **Auto-update**: comprobación al arrancar, descarga en segundo plano y
+- **Auto-update**: comprobación al arrancar, descarga a petición y
   **Restart & install**.
 
 ### Compatibilidad LightBurn
@@ -338,7 +338,7 @@ con tests ([AGENTS.md](AGENTS.md)).
 
 ## Roadmap
 
-- [x] **Auto-update** — comprobación al arrancar, descarga en segundo plano,
+- [x] **Auto-update** — comprobación al arrancar, descarga a petición,
   aviso de reinicio y publicación automática en GitHub Releases
 - [x] **Testing** — Vitest + Testing Library, Playwright/Electron, CI y política
   en [AGENTS.md](AGENTS.md)

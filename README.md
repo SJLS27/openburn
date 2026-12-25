@@ -177,8 +177,8 @@ Full details in [CHANGELOG.md](CHANGELOG.md).
 - **Welcome screen** with new, open and recent designs.
 - **Recent files**, drag & drop of projects/SVG/DXF/images onto the exact spot
   they are dropped, persistent window size and bounded undo/redo.
-- **Auto-update**: checks at startup, downloads in the background and offers
-  *Restart & install*.
+- **Auto-update**: checks at startup. Choose *Details* to review the update, then
+  *Download* and *Restart & install* when ready.
 
 ### LightBurn compatibility
 - **Opens** `.lbrn` and `.lbrn2` projects: rectangles, ellipses, polygons,
@@ -334,7 +334,7 @@ green; new features come with tests ([AGENTS.md](AGENTS.md)).
 
 ## Roadmap
 
-- [x] **Auto-update** — startup check, background download, restart prompt and
+- [x] **Auto-update** — startup check, manual download, restart prompt and
   automatic publishing to GitHub Releases
 - [x] **Testing** — Vitest + Testing Library, Playwright/Electron, CI and the
   policy in [AGENTS.md](AGENTS.md)
