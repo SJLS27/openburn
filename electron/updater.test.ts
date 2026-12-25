@@ -15,8 +15,8 @@ const h = vi.hoisted(() => {
   ];
 
   const autoUpdater = {
-    autoDownload: false,
-    autoInstallOnAppQuit: false,
+    autoDownload: true,
+    autoInstallOnAppQuit: true,
     allowPrerelease: true,
     logger: null as unknown,
     on: vi.fn((event: string, callback: (payload?: unknown) => void) => {
@@ -136,12 +136,12 @@ describe('electron/updater', () => {
     expect(h.autoUpdater.checkForUpdates).toHaveBeenCalledTimes(1);
   });
 
-  it('configures electron-updater when initialised', async () => {
+  it('requires explicit download and install actions', async () => {
     const updater = await loadUpdater();
     updater.initUpdater();
 
-    expect(h.autoUpdater.autoDownload).toBe(true);
-    expect(h.autoUpdater.autoInstallOnAppQuit).toBe(true);
+    expect(h.autoUpdater.autoDownload).toBe(false);
+    expect(h.autoUpdater.autoInstallOnAppQuit).toBe(false);
     expect(h.autoUpdater.on).toHaveBeenCalled();
     expect(h.ipcHandlers.has('updater:check')).toBe(true);
     expect(h.ipcHandlers.has('updater:install')).toBe(true);
@@ -243,7 +243,10 @@ describe('electron/updater', () => {
     expect(h.autoUpdater.downloadUpdate).not.toHaveBeenCalled();
 
     h.autoUpdater.emit('update-available', { version: '2.0.0' });
+    const pending = download();
+    expect(updater.getUpdaterState().status).toBe('downloading');
     await download();
+    await pending;
     expect(h.autoUpdater.downloadUpdate).toHaveBeenCalledTimes(1);
   });
 });

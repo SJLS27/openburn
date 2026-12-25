@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     current: { status: 'idle', currentVersion: '1.2.3' } as Record<string, unknown>,
   },
   checkForUpdates: vi.fn(async () => undefined),
+  downloadUpdate: vi.fn(async () => undefined),
   installUpdate: vi.fn(async () => undefined),
 }));
 
@@ -14,7 +15,7 @@ vi.mock('@/state/updateStore', () => ({
   useUpdateState: () => mocks.state.current,
   checkForUpdates: mocks.checkForUpdates,
   installUpdate: mocks.installUpdate,
-  downloadUpdate: vi.fn(),
+  downloadUpdate: mocks.downloadUpdate,
 }));
 
 import { UpdateBanner, UpdateDialog } from '@/ui/UpdateDialog';
@@ -22,6 +23,7 @@ import { UpdateBanner, UpdateDialog } from '@/ui/UpdateDialog';
 beforeEach(() => {
   mocks.state.current = { status: 'idle', currentVersion: '1.2.3' };
   mocks.checkForUpdates.mockClear();
+  mocks.downloadUpdate.mockClear();
   mocks.installUpdate.mockClear();
 });
 
@@ -59,6 +61,15 @@ describe('UpdateBanner', () => {
 });
 
 describe('UpdateDialog', () => {
+  it('only downloads an available update on request', async () => {
+    mocks.state.current = { status: 'available', currentVersion: '1.2.3', version: '1.3.0' };
+    render(<UpdateDialog onClose={() => {}} />);
+    expect(mocks.downloadUpdate).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Download' }));
+    expect(mocks.downloadUpdate).toHaveBeenCalledTimes(1);
+    expect(mocks.installUpdate).not.toHaveBeenCalled();
+  });
+
   it('reports that the app is up to date', () => {
     mocks.state.current = { status: 'not-available', currentVersion: '1.2.3' };
     render(<UpdateDialog onClose={() => {}} />);

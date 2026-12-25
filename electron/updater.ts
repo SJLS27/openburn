@@ -108,6 +108,7 @@ export function getUpdaterState(): UpdaterState {
 }
 
 export function checkForUpdates(manual = false): void {
+  if (state.status === 'downloading' || state.status === 'downloaded') return;
   const reason = unsupportedReason();
   if (reason) {
     patch({ status: 'disabled', message: reason, manual });
@@ -132,8 +133,8 @@ export function initUpdater(): void {
 
   detectMacSigning();
 
-  autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.allowPrerelease = false;
   autoUpdater.logger = console;
 
@@ -186,6 +187,7 @@ export function initUpdater(): void {
   ipcMain.handle('updater:download', async () => {
     if (state.status !== 'available') return state;
     try {
+      patch({ status: 'downloading', percent: 0 });
       await autoUpdater.downloadUpdate();
     } catch (err) {
       patch({ status: 'error', message: (err as Error).message });

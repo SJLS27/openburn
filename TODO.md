@@ -156,7 +156,7 @@ etiqueta):
 ### 🚀 Auto-update (prioridad máxima)
 - [x] `electron-updater` en el proceso principal, con eventos main → preload → renderer
 - [x] Comprobación en segundo plano al arrancar (5 s) y manual desde **Help → Check for Updates…**
-- [x] Descarga automática con progreso, banner en la app y aviso *Restart & install*
+- [x] Descarga a petición con progreso, banner en la app y aviso *Restart & install*
 - [x] `build.publish` apuntando a GitHub Releases (`latest.yml` / `latest-*.yml`)
 - [x] Workflow de release por tag `v*` para Linux, Windows y macOS
 - [ ] Firma de código (certificado Windows y notarización de macOS): prerrequisito para evitar avisos del sistema y para actualizar macOS en producción
