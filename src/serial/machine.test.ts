@@ -54,6 +54,42 @@ describe('machine controller dialects', () => {
     vi.useRealTimers();
   });
 
+  it('allows an exact fit without sending the following line', async () => {
+    const t = await connect('grbl');
+    machine.runMacro([';'.padEnd(116), 'M5', 'M2']);
+    expect(t.writes).toHaveLength(2);
+    t.reply('ok\n');
+    expect(t.writes.at(-1)).toBe('M2\n');
+  });
+
+  it('waits until the whole next line fits, including the newline', async () => {
+    const t = await connect('grbl');
+    const first = ';'.padEnd(59);
+    machine.runMacro([first, first, 'M5']);
+    expect(t.writes).toEqual([first + '\n', first + '\n']);
+    t.reply('ok\n');
+    expect(t.writes.at(-1)).toBe('M5\n');
+    t.reply('ok\nok\n');
+    expect(machine.getState().jobActive).toBe(false);
+  });
+
+  it('counts UTF-8 bytes and resumes after an acknowledgement', async () => {
+    const t = await connect('grbl');
+    const comment = ';' + 'é'.repeat(29);
+    machine.runMacro([comment, ';'.padEnd(57), 'M5', 'M2']);
+    expect(t.writes).toHaveLength(2);
+    t.reply('ok\n');
+    expect(t.writes.at(-1)).toBe('M2\n');
+  });
+
+  it.each([';'.padEnd(120), 'M5\nM2', 'M5\rM2'])('rejects an invalid line before starting (%s)', async (line) => {
+    const t = await connect('grbl');
+    machine.runMacro(['G21', line]);
+    expect(t.writes).toEqual([]);
+    expect(machine.getState().jobActive).toBe(false);
+    expect(machine.getState().lastError).toContain('Line 2');
+  });
+
   it('asks the controller to identify itself before polling', async () => {
     const t = await connect();
     expect(t.writes).toEqual(['\n$I\n']);
