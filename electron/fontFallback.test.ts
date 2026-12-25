@@ -95,10 +95,10 @@ describe('shouldRelaunchWithFallback', () => {
 
 describe('fallbackLayout', () => {
   it('keeps every artifact under the given temp root', () => {
-    const layout = fallbackLayout('/tmp/root');
-    expect(layout.fontDir).toBe('/tmp/root/openburn-fonts');
-    expect(layout.cacheDir).toBe('/tmp/root/openburn-fontconfig-cache');
-    expect(layout.configFile).toBe('/tmp/root/openburn-fontconfig.conf');
+    const layout = fallbackLayout(tmp);
+    expect(layout.fontDir).toBe(path.join(tmp, 'openburn-fonts'));
+    expect(layout.cacheDir).toBe(path.join(tmp, 'openburn-fontconfig-cache'));
+    expect(layout.configFile).toBe(path.join(tmp, 'openburn-fontconfig.conf'));
   });
 });
 

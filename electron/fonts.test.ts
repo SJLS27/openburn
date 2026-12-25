@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   dedupeFonts,
@@ -121,16 +122,18 @@ describe('electron/fonts', () => {
 
   describe('fontsFromDirectoryScan', () => {
     it('reads directories that exist and ignores the rest', () => {
+      const fontDir = path.resolve('fonts');
+      const missingDir = path.resolve('missing');
       const readdir = vi.spyOn(fs, 'readdirSync').mockImplementation(((dir: string) => {
-        if (String(dir).endsWith('/missing')) throw new Error('ENOENT');
+        if (dir === missingDir) throw new Error('ENOENT');
         return ['Arial Black.ttf', 'notes.txt', 'Collection.ttc'];
       }) as never);
 
-      const fonts = fontsFromDirectoryScan(['/fonts', '/missing']);
+      const fonts = fontsFromDirectoryScan([fontDir, missingDir]);
       // Collections are kept and split later by `expandCollections`.
       expect(fonts).toEqual([
-        { family: 'Arial Black', style: 'regular', file: '/fonts/Arial Black.ttf' },
-        { family: 'Collection', style: 'regular', file: '/fonts/Collection.ttc' },
+        { family: 'Arial Black', style: 'regular', file: path.join(fontDir, 'Arial Black.ttf') },
+        { family: 'Collection', style: 'regular', file: path.join(fontDir, 'Collection.ttc') },
       ]);
       expect(readdir).toHaveBeenCalledTimes(2);
     });
