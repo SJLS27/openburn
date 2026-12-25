@@ -677,6 +677,8 @@ function emitGcode(
         lastPower = -1;
       }
       lines.push(`G1 Z${fmt(targetZ)} F${zFeed}`);
+      // F is modal across all axes, including the next XY move.
+      lastFeed = zFeed;
       currentZ = targetZ;
     }
 
