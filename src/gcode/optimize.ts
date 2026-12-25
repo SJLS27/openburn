@@ -83,7 +83,7 @@ export function refreshItem(item: PlanItem): PlanItem {
   let count = 0;
   for (const seg of cuts) {
     if (seg.points.length === 0) continue;
-    start = seg.points[0];
+    if (count === 0) start = seg.points[0];
     end = seg.points[seg.points.length - 1];
     for (const p of seg.points) {
       minX = Math.min(minX, p.x);
@@ -108,12 +108,11 @@ export function refreshItem(item: PlanItem): PlanItem {
   };
 }
 
-/** Reverse a single cut in place (points + per-point powers). */
+/** Reverse a constant-power cut. */
 function reverseCut(seg: PlanSegment): PlanSegment {
   return {
     ...seg,
     points: [...seg.points].reverse(),
-    powers: seg.powers ? [...seg.powers].reverse() : undefined,
   };
 }
 
@@ -131,15 +130,10 @@ function rotateClosed(seg: PlanSegment, index: number): PlanSegment {
   const closed = pts.length > 2 && samePoint(pts[0], pts[pts.length - 1], 1e-6);
   if (!closed) return seg;
   const ring = pts.slice(0, pts.length - 1);
-  const powers = seg.powers ? seg.powers.slice(0, pts.length - 1) : undefined;
   if (index <= 0 || index >= ring.length) return seg;
   const newPts = [...ring.slice(index), ...ring.slice(0, index)];
   newPts.push(newPts[0]);
-  const newPowers = powers
-    ? [...powers.slice(index), ...powers.slice(0, index)]
-    : undefined;
-  if (newPowers) newPowers.push(newPowers[0]);
-  return { ...seg, points: newPts, powers: newPowers };
+  return { ...seg, points: newPts };
 }
 
 /** Sharpness of the turn at vertex i (radians); corners are near π/2 or sharper. */
@@ -184,7 +178,8 @@ function bestClosedStart(points: Pt[], from: Pt, preferCorners: boolean): number
  */
 function orientItem(item: PlanItem, from: Pt, opt: OptimizationSettings): PlanItem {
   const cuts = cutSegments(item);
-  if (cuts.length === 0) return item;
+  // Ramps and raster powers belong to specific moves and entry points.
+  if (!cuts.length || cuts.some((cut) => cut.powers)) return item;
   const seg = cuts[0];
   const points = seg.points;
   const closed = points.length > 2 && samePoint(points[0], points[points.length - 1], 1e-6);
@@ -223,6 +218,9 @@ function sameGeometry(a: PlanItem, b: PlanItem, tol: number): boolean {
     const pa = ca[k].points;
     const pb = cb[k].points;
     if (ca[k].powers || cb[k].powers) return false;
+    // Geometrically coincident passes can have different machining settings.
+    const settings = ['power', 'feed', 'z', 'airAssist', 'startPause', 'endPause', 'cutThrough', 'pausePower'] as const;
+    if (settings.some((key) => ca[k][key] !== cb[k][key])) return false;
     if (pa.length !== pb.length) return false;
     let forward = true;
     let backward = true;
@@ -322,8 +320,7 @@ function sortByDirection(items: PlanItem[], dir: OptimizationSettings['cutInDire
  * Order inner shapes before the shapes that contain them. Containment is
  * approximated with bounding boxes, which is accurate enough for nesting cuts.
  */
-function cutInnerFirst(items: PlanItem[]): PlanItem[] {
-  if (items.length > MAX_ITEMS) return items;
+function nestingBlocks(items: PlanItem[]): Block[] {
   const depths = items.map((item) =>
     items.reduce((depth, other) => {
       if (other === item) return depth;
@@ -336,10 +333,10 @@ function cutInnerFirst(items: PlanItem[]): PlanItem[] {
       return contains ? depth + 1 : depth;
     }, 0),
   );
-  return items
-    .map((item, i) => ({ item, depth: depths[i] }))
-    .sort((a, b) => b.depth - a.depth)
-    .map((x) => x.item);
+  // Travel optimization may reorder peers, but must never cross a depth boundary.
+  const groups: Block[] = [];
+  items.forEach((item, i) => (groups[depths[i]] ??= []).push(item));
+  return groups.reverse().filter(Boolean);
 }
 
 /** Greedy nearest-neighbour ordering with per-item orientation. */
@@ -395,7 +392,7 @@ function totalTravel(order: PlanItem[], from: Pt): number {
  * position that most reduces travel. Uses exact insertion deltas, so it is
  * correct for asymmetric open paths (fill scan lines) as well as closed shapes.
  */
-function orOpt(order: PlanItem[], from: Pt): PlanItem[] {
+function orOpt(order: PlanItem[], from: Pt, allowReverse: boolean): PlanItem[] {
   const n = order.length;
   if (n < 3) return order;
   let seq = [...order];
@@ -404,7 +401,8 @@ function orOpt(order: PlanItem[], from: Pt): PlanItem[] {
     let improved = false;
     for (let i = 0; i < seq.length; i += 1) {
       const item = seq[i];
-      const candidates = item.reversible ? [item, reverseItem(item)] : [item];
+      const candidates = allowReverse && item.reversible && !item.segments.some((seg) => seg.powers)
+        ? [item, reverseItem(item)] : [item];
       const prev = i > 0 ? seq[i - 1] : null;
       const next = i + 1 < seq.length ? seq[i + 1] : null;
       const removeDelta =
@@ -468,21 +466,20 @@ function emit(items: PlanItem[]): PlanSegment[] {
   let position: Pt | null = null;
 
   for (const item of items) {
-    let led = false;
+    let rapid: PlanSegment | undefined;
     for (const seg of item.segments) {
       if (seg.points.length === 0) continue;
       if (seg.kind === 'rapid') {
-        // Always emit the rapid, even when it is zero-length: this guarantees
-        // the laser is switched off between shapes and passes.
-        out.push({ ...seg, points: [seg.points[0]] });
-        position = seg.points[0];
+        rapid = seg;
         continue;
       }
+      // Rotation or reversal changes the entry point. Retarget every pass,
+      // keeping even zero-length rapids so the laser switches off between cuts.
       const start = seg.points[0];
-      if (!led && (!position || distance(position, start) > 1e-9)) {
-        out.push({ kind: 'rapid', points: [start] });
+      if (rapid || !position || distance(position, start) > 1e-9) {
+        out.push({ ...rapid, kind: 'rapid', points: [start] });
       }
-      led = true;
+      rapid = undefined;
       out.push(seg);
       position = seg.points[seg.points.length - 1];
     }
@@ -497,15 +494,9 @@ function emit(items: PlanItem[]): PlanSegment[] {
 export function optimizePlan(items: PlanItem[], opt: OptimizationSettings): PlanSegment[] {
   if (items.length === 0) return [];
 
-  let list = opt.removeOverlapping ? removeOverlaps(items, opt.overlapTolerance) : items;
+  if (!opt.enabled) return emit(items);
 
-  if (!opt.enabled) {
-    // Preserve creation order (but recreate the leading rapids).
-    return emit(list);
-  }
-
-  if (opt.cutInnerFirst) list = cutInnerFirst(list);
-
+  const list = opt.removeOverlapping ? removeOverlaps(items, opt.overlapTolerance) : items;
   if (list.length > MAX_ITEMS) {
     // Too large to optimise interactively: keep the ordered blocks as-is.
     return emit(buildBlocks(list, opt.orderBy).flat());
@@ -515,11 +506,18 @@ export function optimizePlan(items: PlanItem[], opt: OptimizationSettings): Plan
   const ordered: PlanItem[] = [];
   let position: Pt = { x: 0, y: 0 };
 
-  for (const block of blocks) {
+  for (const block of opt.cutInnerFirst ? blocks.flatMap(nestingBlocks) : blocks) {
     let working = sortByDirection(block, opt.cutInDirectionOrder);
-    if (opt.reduceTravel) {
+    if (opt.reduceTravel && opt.cutInDirectionOrder !== 'none') {
+      // Keep the requested order, only optimizing the entry into each shape.
+      working = working.map((item) => {
+        const oriented = orientItem(item, position, opt);
+        position = oriented.end;
+        return oriented;
+      });
+    } else if (opt.reduceTravel) {
       working = greedyOrder(working, position, opt);
-      if (working.length <= MAX_LOCAL_SEARCH) working = orOpt(working, position);
+      if (working.length <= MAX_LOCAL_SEARCH) working = orOpt(working, position, opt.chooseBestDirection);
     }
     if (working.length > 0) {
       ordered.push(...working);
@@ -539,17 +537,14 @@ export function optimizeSegments(
   opt: OptimizationSettings,
 ): PlanSegment[] {
   const items: PlanItem[] = [];
-  let layerIndex = 0;
-  let lastLayer: string | undefined;
   const layerIndexById = new Map<string, number>();
 
   for (let i = 0; i < segments.length; i += 1) {
     const seg = segments[i];
     if (seg.kind === 'rapid') continue;
     const id = seg.layerId ?? '';
-    if (!layerIndexById.has(id)) layerIndexById.set(id, layerIndex++);
-    layerIndex = layerIndexById.get(id) ?? 0;
-    if (id !== lastLayer) lastLayer = id;
+    if (!layerIndexById.has(id)) layerIndexById.set(id, layerIndexById.size);
+    const layerIndex = layerIndexById.get(id)!;
     items.push(
       refreshItem({
         layerId: seg.layerId,
