@@ -146,6 +146,9 @@ class Machine {
   private serialPorts: SerialPort[] = [];
   /** OS names (/dev/ttyUSB0, COM3) of ports picked in the desktop chooser. */
   private portNames = new WeakMap<SerialPort, string>();
+  private connectionId = 0;
+  private detach: (() => void) | null = null;
+  private resetTimer: number | null = null;
   private buffer = '';
   private job: ActiveJob | null = null;
   private pendingBytes: number[] = [];
@@ -278,11 +281,23 @@ class Machine {
   }
 
   private async attach(transport: Transport): Promise<void> {
-    await this.disconnect(false);
+    const id = ++this.connectionId;
+    await this.closePort(false);
+    if (id !== this.connectionId) return;
     this.transport = transport;
-    transport.onData(this.handleData);
-    transport.onClose(() => this.handleTransportClosed());
-    await transport.connect();
+    const offData = transport.onData(this.handleData);
+    const offClose = transport.onClose(() => this.handleTransportClosed());
+    this.detach = () => { offData(); offClose(); };
+    try {
+      await transport.connect();
+    } catch (err) {
+      if (this.transport === transport) this.clearConnection();
+      throw err;
+    }
+    if (this.transport !== transport) {
+      await transport.disconnect();
+      return;
+    }
     this.setState({
       connected: true,
       transportName: transport.name,
@@ -321,19 +336,41 @@ class Machine {
   }
 
   async disconnect(log = true): Promise<void> {
+    this.connectionId++;
+    await this.closePort(log);
+  }
+
+  private async closePort(log: boolean): Promise<void> {
+    const transport = this.transport;
+    if (!transport) return;
     this.stopJob(false);
-    this.stopPolling();
-    if (this.identifyTimer) window.clearTimeout(this.identifyTimer);
-    this.identifyTimer = null;
-    if (this.transport) {
+    const needsReset = this.resetTimer !== null;
+    this.clearConnection();
+    // Drain the stop sequence on this port before closing its writer.
+    if (needsReset) {
       try {
-        await this.transport.disconnect();
+        await transport.write('\x18');
       } catch {
-        /* ignore */
+        this.pushLog('error', 'Could not reset the disconnecting controller');
       }
-      this.transport = null;
-      if (log) this.pushLog('info', 'Disconnected');
     }
+    await transport.disconnect().catch(() => undefined);
+    if (log) this.pushLog('info', 'Disconnected');
+  }
+
+  private clearConnection(): void {
+    this.transport = null;
+    this.detach?.();
+    this.detach = null;
+    this.stopPolling();
+    if (this.identifyTimer !== null) window.clearTimeout(this.identifyTimer);
+    if (this.resetTimer !== null) window.clearTimeout(this.resetTimer);
+    if (this.progressTimer !== null) window.clearInterval(this.progressTimer);
+    this.identifyTimer = this.resetTimer = this.progressTimer = null;
+    this.buffer = '';
+    this.job = null;
+    this.pendingBytes = [];
+    this.sentBytes = this.ackedBytes = 0;
     this.setState({
       connected: false,
       transportName: '',
@@ -341,23 +378,19 @@ class Machine {
       status: 'disconnected',
       feed: 0,
       spindle: 0,
+      jobActive: false,
+      jobPaused: false,
+      jobKind: null,
+      progress: 0,
+      elapsed: 0,
+      remaining: 0,
+      jobTotal: 0,
     });
   }
 
   private handleTransportClosed(): void {
     if (!this.transport) return;
-    this.transport = null;
-    this.stopPolling();
-    this.job = null;
-    this.setState({
-      connected: false,
-      transportName: '',
-      isMock: false,
-      status: 'disconnected',
-      jobActive: false,
-      jobPaused: false,
-      jobKind: null,
-    });
+    this.clearConnection();
     this.pushLog('error', 'Device disconnected');
   }
 
@@ -429,8 +462,8 @@ class Machine {
     const body = line.replace(/^</, '').replace(/>.*$/, '');
     const parts = body.split('|');
     // xTool reports '<MPos:…>' with no state word; keep the current status.
-    const hasState = !(parts[0] ?? '').includes(':');
-    const status = hasState ? mapStatus(parts[0] ?? 'Idle') : this.state.status;
+    const hasState = !parts[0].includes(':') || /^(Hold|Door):/.test(parts[0]);
+    const status = hasState ? mapStatus((parts[0] ?? 'Idle').split(':')[0]) : this.state.status;
     let mpos = this.state.mpos;
     let wpos = this.state.wpos;
     let feed = this.state.feed;
@@ -475,12 +508,15 @@ class Machine {
   // ---------------------------------------------------------------------
 
   private async writeRaw(data: string): Promise<void> {
-    if (!this.transport) return;
+    const transport = this.transport;
+    if (!transport) return;
     try {
-      await this.transport.write(data);
+      await transport.write(data);
     } catch (err) {
+      if (this.transport !== transport) return;
       this.pushLog('error', `Write failed: ${(err as Error).message}`);
       this.handleTransportClosed();
+      await transport.disconnect().catch(() => undefined);
     }
   }
 
@@ -489,7 +525,7 @@ class Machine {
       this.pushLog('error', 'Not connected');
       return;
     }
-    if (this.job) {
+    if (this.job || this.resetTimer !== null) {
       this.pushLog('error', 'Wait for the current job to finish (use Pause/Stop)');
       return;
     }
@@ -507,7 +543,7 @@ class Machine {
       this.pushLog('error', 'Not connected');
       return;
     }
-    if (this.job) {
+    if (this.job || this.resetTimer !== null) {
       this.pushLog('error', 'Wait for the current job to finish (use Pause/Stop)');
       return;
     }
@@ -550,6 +586,10 @@ class Machine {
   private runLines(lines: string[], kind: 'job' | 'frame' | 'macro', plan?: JobPlan): void {
     if (!this.transport) {
       this.pushLog('error', 'Connect a device before running a job');
+      return;
+    }
+    if (this.resetTimer !== null) {
+      this.pushLog('error', 'Wait for the controller reset to finish');
       return;
     }
     if (this.job) {
@@ -682,7 +722,10 @@ class Machine {
     this.sentBytes = 0;
     this.ackedBytes = 0;
     void this.writeRaw('!');
-    window.setTimeout(() => void this.writeRaw('\x18'), 120);
+    this.resetTimer = window.setTimeout(() => {
+      this.resetTimer = null;
+      void this.writeRaw('\x18');
+    }, 120);
     if (this.progressTimer) window.clearInterval(this.progressTimer);
     this.progressTimer = null;
     this.setState({
@@ -692,7 +735,7 @@ class Machine {
       progress: 0,
       elapsed: 0,
       remaining: 0,
-      status: 'idle',
+      status: this.state.status === 'alarm' ? 'alarm' : 'idle',
       lastJob: {
         kind: job.kind,
         lines: job.total,
