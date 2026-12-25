@@ -112,10 +112,11 @@ export async function saveProjectFile(
   if (isElectron()) {
     const api = window.openburn!;
     let path = existingPath;
-    if (!path) {
+    // Open, drop, and recovery do not authorize overwriting a file.
+    if (!path || !(await api.canWriteFile(path))) {
       const fileName = /\.(obrn|ovbrn)$/i.test(suggestedName) ? suggestedName : `${suggestedName}.obrn`;
       path = await api.saveFile({
-        defaultPath: fileName,
+        defaultPath: existingPath ?? fileName,
         filters: PROJECT_FILTER,
       });
     }

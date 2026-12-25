@@ -107,7 +107,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
   });
   trackWindowState(mainWindow);
@@ -117,7 +117,8 @@ function createWindow() {
   // Dropping a file outside the canvas must not navigate away from the editor.
   mainWindow.webContents.on('will-navigate', (event) => event.preventDefault());
 
-  const devServerUrl = process.env.VITE_DEV_SERVER_URL;
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  const devServerUrl = !app.isPackaged && process.env.VITE_DEV_SERVER_URL;
   if (devServerUrl) {
     mainWindow.loadURL(devServerUrl);
     mainWindow.webContents.openDevTools({ mode: 'detach' });
@@ -180,7 +181,7 @@ ipcMain.handle('dialog:openFile', async (_e, filters) => {
   });
   if (result.canceled || result.filePaths.length === 0) return null;
   const [chosen] = result.filePaths;
-  grantPath(chosen, 'write'); // picking a file implies reading and later saving it
+  grantPath(chosen, 'read');
   return chosen;
 });
 
@@ -194,66 +195,26 @@ ipcMain.handle('dialog:saveFile', async (_e, options) => {
   return result.filePath;
 });
 
-/**
- * Ask the renderer whether the user just approved opening `filePath` (a drop
- * onto the canvas). The main process cannot see drag & drop, and the renderer
- * is the untrusted side, but the only thing it can do with a "yes" is read a
- * file the user physically dragged in; a wrong answer cannot reach anything
- * else, because `fs:*` still checks the allow-list.
- */
-const pendingApprovals = new Map<number, (approved: boolean) => void>();
-let approvalSeq = 0;
-
-function askRendererApproval(filePath: string): Promise<boolean> {
-  const win = mainWindow;
-  if (!win || win.isDestroyed()) return Promise.resolve(false);
-  const id = ++approvalSeq;
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      pendingApprovals.delete(id);
-      resolve(false);
-    }, 2000);
-    pendingApprovals.set(id, (approved) => {
-      clearTimeout(timer);
-      pendingApprovals.delete(id);
-      resolve(approved);
-    });
-    win.webContents.send('paths:confirm', id, filePath);
-  });
-}
-
-/**
- * Drag & drop happens in the renderer, so it is the one telling us the user
- * approved these paths. The grant is limited to files that exist and are not
- * directories, and only allows reading them.
- */
-ipcMain.handle('paths:approve', (_e, paths: unknown) => {
-  if (!Array.isArray(paths)) return;
-  for (const candidate of paths) {
-    if (typeof candidate !== 'string' || candidate.length === 0) continue;
-    try {
-      if (fs.statSync(candidate).isFile()) grantPath(candidate, 'read');
-    } catch {
-      /* a path that does not exist grants nothing */
+// Only the isolated preload resolves a dropped File to a path.
+ipcMain.handle('paths:drop', (event, filePath: unknown) => {
+  if (!mainWindow || event.senderFrame !== mainWindow.webContents.mainFrame) return '';
+  if (typeof filePath !== 'string' || !path.isAbsolute(filePath)) return '';
+  try {
+    if (fs.statSync(filePath).isFile()) {
+      grantPath(filePath, 'read');
+      return filePath;
     }
+  } catch {
+    // The file may have disappeared since the drop.
   }
+  return '';
 });
 
-ipcMain.on('paths:confirm-result', (_e, id: number, approved: boolean) => {
-  pendingApprovals.get(id)?.(approved === true);
-});
+ipcMain.handle('fs:canWrite', (_event, filePath: string) => isWriteTargetAllowed(filePath));
 
-/**
- * Resolve a path for `fs:*`: allowed outright, or confirmed by the renderer and
- * then remembered so the rest of the workflow (Save, recent files) keeps working.
- */
-async function resolvePath(filePath: unknown, kind: PathKind): Promise<string> {
+function resolvePath(filePath: unknown, kind: PathKind): string {
   const requested = typeof filePath === 'string' ? filePath : '';
   if (kind === 'write' ? isWriteTargetAllowed(requested) : isPathAllowed(requested, kind)) {
-    return requested;
-  }
-  if (requested && (await askRendererApproval(requested))) {
-    grantPath(requested, kind);
     return requested;
   }
   const error = new Error(`Access denied: ${requested || '(empty path)'} was not opened by the user`);
@@ -262,7 +223,7 @@ async function resolvePath(filePath: unknown, kind: PathKind): Promise<string> {
 }
 
 ipcMain.handle('fs:readFile', async (_e, filePath, encoding = 'utf-8') => {
-  const allowed = await resolvePath(filePath, 'read');
+  const allowed = resolvePath(filePath, 'read');
   if (encoding === 'binary' || encoding === 'buffer') {
     return fs.promises.readFile(allowed);
   }
@@ -270,7 +231,7 @@ ipcMain.handle('fs:readFile', async (_e, filePath, encoding = 'utf-8') => {
 });
 
 ipcMain.handle('fs:writeFile', async (_e, filePath, content, encoding = 'utf-8') => {
-  const allowed = await resolvePath(filePath, 'write');
+  const allowed = resolvePath(filePath, 'write');
   await fs.promises.writeFile(allowed, content, encoding as BufferEncoding);
   // A save target that did not exist is now a real file: remember it.
   promotePendingPath(allowed);
@@ -278,7 +239,7 @@ ipcMain.handle('fs:writeFile', async (_e, filePath, content, encoding = 'utf-8')
 });
 
 ipcMain.handle('fs:readBinary', async (_e, filePath) => {
-  const allowed = await resolvePath(filePath, 'read');
+  const allowed = resolvePath(filePath, 'read');
   const buf = await fs.promises.readFile(allowed);
   return { data: buf.toString('base64'), mime: undefined };
 });

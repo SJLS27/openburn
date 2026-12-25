@@ -58,20 +58,7 @@ const api = {
     defaultPath?: string;
     filters?: OpenDialogFilters[];
   }): Promise<string | null> => ipcRenderer.invoke('dialog:saveFile', options),
-  /**
-   * Tell the main process which paths the user just approved (a drop onto the
-   * canvas). `fs:*` only accepts paths granted this way, by a dialog, from the
-   * recent list or already opened.
-   */
-  approvePaths: (paths: string[]): Promise<void> => ipcRenderer.invoke('paths:approve', paths),
-  /** Main process asking whether a dropped path may be opened. */
-  onPathConfirm: (handler: (filePath: string) => boolean): (() => void) => {
-    const listener = (_e: unknown, id: number, filePath: string) => {
-      ipcRenderer.send('paths:confirm-result', id, handler(filePath));
-    };
-    ipcRenderer.on('paths:confirm', listener);
-    return () => ipcRenderer.removeListener('paths:confirm', listener);
-  },
+  canWriteFile: (filePath: string): Promise<boolean> => ipcRenderer.invoke('fs:canWrite', filePath),
   readFile: (filePath: string, encoding = 'utf-8'): Promise<string> =>
     ipcRenderer.invoke('fs:readFile', filePath, encoding),
   readBinary: (filePath: string): Promise<{ data: string; mime?: string }> =>
@@ -85,14 +72,10 @@ const api = {
       ipcRenderer.invoke('fonts:list'),
     read: (file: string): Promise<string> => ipcRenderer.invoke('fonts:read', file),
   },
-  /** Absolute path of a dropped `File` (Electron 32+ removed `File.path`). */
-  getFilePath: (file: File): string => {
-    try {
-      return webUtils.getPathForFile(file) ?? '';
-    } catch {
-      // Synthetic File objects (e2e, browser fallbacks) have no real path.
-      return '';
-    }
+  // Never accept a path string from the page. Synthetic files have no disk path.
+  openDroppedFile: async (file: File): Promise<string> => {
+    const filePath = webUtils.getPathForFile(file);
+    return filePath ? ipcRenderer.invoke('paths:drop', filePath) : '';
   },
   autosave: {
     read: (): Promise<AutosaveRecord | null> => ipcRenderer.invoke('autosave:read'),

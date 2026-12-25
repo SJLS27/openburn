@@ -119,42 +119,37 @@ test('a file chosen in the open dialog can be read but not written', async () =>
   });
 
   expect(result?.text).toBe('{"content":"original"}');
-  // Picking a file for opening is enough to save it later, so writing back is
-  // allowed: the user did choose this file.
-  expect(result?.writeError).toBeNull();
+  expect(result?.writeError).toMatch(/Access denied/i);
+  expect(fs.readFileSync(source, 'utf8')).toBe('{"content":"original"}');
 });
 
-test('a path approved through a drop becomes readable', async () => {
+test('only a disk-backed File grants read access through the drop bridge', async () => {
   const dropped = path.join(profile, 'dropped.svg');
-  fs.writeFileSync(dropped, '<svg xmlns="http://www.w3.org/2000/svg"/>');
-
-  // Before approval the main process refuses it.
+  fs.writeFileSync(dropped, '<svg/>');
+  const synthetic = await page.evaluate(async (target) => {
+    const api = window.openburn!;
+    await api.recent.add(target);
+    await api.recent.list();
+    return api.openDroppedFile(new File(['<svg/>'], target));
+  }, dropped);
+  expect(synthetic).toBe('');
   expect(await readError(dropped)).toMatch(/Access denied/i);
 
-  const text = await page.evaluate(async (filePath) => {
-    const api = window.openburn;
-    if (!api) return null;
-    await api.approvePaths([filePath]);
-    return api.readFile(filePath);
-  }, dropped);
-
-  expect(text).toContain('<svg');
-});
-
-test('a path that does not exist cannot be approved', async () => {
-  const missing = path.join(profile, 'ghost.svg');
-  const error = await page.evaluate(async (filePath) => {
-    const api = window.openburn;
-    if (!api) return null;
-    await api.approvePaths([filePath]);
-    try {
-      await api.readFile(filePath);
-      return null;
-    } catch (err) {
-      return (err as Error).message;
-    }
-  }, missing);
-  expect(error).toMatch(/Access denied/i);
+  await page.evaluate(() => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.id = 'drop-source';
+    document.body.appendChild(input);
+  });
+  const input = page.locator('#drop-source');
+  await input.setInputFiles(dropped);
+  const result = await input.evaluate(async (element: HTMLInputElement) => {
+    const api = window.openburn!;
+    const chosen = await api.openDroppedFile(element.files![0]);
+    await api.recent.add(chosen);
+    return { text: await api.readFile(chosen), writable: await api.canWriteFile(chosen) };
+  });
+  expect(result).toEqual({ text: '<svg/>', writable: false });
 });
 
 test('a symlink cannot be used to reach a file outside the grant', async () => {
@@ -165,9 +160,11 @@ test('a symlink cannot be used to reach a file outside the grant', async () => {
   const link = path.join(profile, 'link.svg');
   fs.symlinkSync(secret, link);
 
-  await page.evaluate(async (filePath) => {
-    await window.openburn?.approvePaths([filePath]);
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showOpenDialog = () =>
+      Promise.resolve({ canceled: false, filePaths: [filePath], bookmarks: undefined });
   }, allowed);
+  await page.evaluate(() => window.openburn?.openFile());
 
   expect(await readError(link)).toMatch(/Access denied/i);
 });
