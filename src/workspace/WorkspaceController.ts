@@ -30,6 +30,7 @@ import {
   type ToolId,
   type WorkspaceApi,
 } from '@/state/store';
+import { formatLength } from '@/core/units';
 import { buildDocument, parseDocument, serializeDocument } from '@/core/serialize';
 import { HistoryBuffer } from './history';
 import {
@@ -334,7 +335,7 @@ export class WorkspaceController implements WorkspaceApi {
     const hit = guideAt(guides, { x, y }, radius);
     if (hit < 0) return false;
 
-    store.setGuides(guides.filter((_, index) => index !== hit));
+    this.setGuides(guides.filter((_, index) => index !== hit));
     this.setStatus('Guide removed');
     return true;
   }
@@ -449,8 +450,8 @@ export class WorkspaceController implements WorkspaceApi {
         const { axis, value } = this.guideDrag;
         this.guideDrag = null;
         this.updateCursorStyle();
-        store.setGuides(addGuide(store.getState().doc.guides ?? [], axis, value));
-        this.setStatus(`Guide added at ${value.toFixed(1)} ${store.getState().doc.units}`);
+        this.setGuides(addGuide(store.getState().doc.guides ?? [], axis, value));
+        this.setStatus(`Guide added at ${formatLength(value, store.getState().doc.units, 1)}`);
         this.canvas.requestRenderAll();
         return;
       }
@@ -1666,7 +1667,10 @@ export class WorkspaceController implements WorkspaceApi {
   }
 
   private snapshot(): string {
-    return JSON.stringify(this.canvas.toObject(['layerId']));
+    return JSON.stringify({
+      canvas: this.canvas.toObject(['layerId']),
+      guides: store.getState().doc.guides ?? [],
+    });
   }
 
   private afterChange(): void {
@@ -1677,6 +1681,8 @@ export class WorkspaceController implements WorkspaceApi {
   }
 
   private commitHistory(): void {
+    if (this.historyTimer !== null) window.clearTimeout(this.historyTimer);
+    this.historyTimer = null;
     if (this.suppressHistory || this.editingText) return;
     const snap = this.snapshot();
     if (snap === this.currentSnapshot) return;
@@ -1689,7 +1695,9 @@ export class WorkspaceController implements WorkspaceApi {
     this.suppressHistory = true;
     try {
       const vpt = this.canvas.viewportTransform;
-      await this.canvas.loadFromJSON(json);
+      const { canvas, guides } = JSON.parse(json);
+      await this.canvas.loadFromJSON(canvas);
+      store.setGuides(guides);
       if (vpt) this.canvas.setViewportTransform(vpt);
       this.applyLayerStyles();
       this.refreshStrokeWidth(this.canvas.getZoom());
@@ -1701,7 +1709,6 @@ export class WorkspaceController implements WorkspaceApi {
   }
 
   undo(): void {
-    if (this.historyTimer) window.clearTimeout(this.historyTimer);
     this.commitHistory();
     const prev = this.history.undo(this.currentSnapshot);
     if (prev === null) return;
@@ -1714,6 +1721,8 @@ export class WorkspaceController implements WorkspaceApi {
   }
 
   redo(): void {
+    // A new edit invalidates redo, even before the history timer fires.
+    if (this.historyTimer !== null) this.commitHistory();
     const next = this.history.redo(this.currentSnapshot);
     if (next === null) return;
     this.currentSnapshot = next;
@@ -1753,7 +1762,10 @@ export class WorkspaceController implements WorkspaceApi {
   // -------------------------------------------------------------------------
 
   setGuides(guides: OpenBurnDocument['guides']): void {
+    // Keep a guide gesture separate from any pending canvas edit.
+    if (this.historyTimer !== null) this.commitHistory();
     store.setGuides(guides);
+    this.commitHistory();
   }
 
   newDocument(): void {
