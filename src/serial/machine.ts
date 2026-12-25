@@ -81,6 +81,12 @@ interface ActiveJob {
 
 const MAX_LOG = 800;
 const RX_BUFFER = 120;
+const encoder = new TextEncoder();
+
+function lineBytes(line: string): number {
+  // The serial transport encodes UTF-8 and appends one newline per command.
+  return (/[^\x00-\x7f]/.test(line) ? encoder.encode(line).byteLength : line.length) + 1;
+}
 
 function initialLogs(): LogLine[] {
   return [
@@ -557,6 +563,15 @@ class Machine {
       return;
     }
 
+    // Validate before sending anything so a bad line cannot strand a partial job.
+    const invalid = lines.findIndex((line) => /[\r\n]/.test(line) || lineBytes(line) > RX_BUFFER);
+    if (invalid !== -1) {
+      const lastError = `Line ${invalid + 1} must be a single command within ${RX_BUFFER} bytes including newline`;
+      this.pushLog('error', lastError);
+      this.setState({ lastError });
+      return;
+    }
+
     this.job = {
       lines,
       total: lines.length,
@@ -590,13 +605,11 @@ class Machine {
     const job = this.job;
     if (!job || !this.transport || job.paused) return;
 
-    while (
-      this.sentBytes - this.ackedBytes < RX_BUFFER &&
-      job.sent < job.total
-    ) {
+    while (job.sent < job.total) {
       const line = job.lines[job.sent];
+      const size = lineBytes(line);
+      if (this.sentBytes - this.ackedBytes + size > RX_BUFFER) break;
       job.sent += 1;
-      const size = line.length + 1;
       this.pendingBytes.push(size);
       this.sentBytes += size;
       if (job.sent <= 20 || job.sent % 50 === 0) {
