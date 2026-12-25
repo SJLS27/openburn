@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Canvas, Group, Rect, Textbox } from 'fabric';
+import { Canvas, Gradient, Group, Rect, Textbox } from 'fabric';
 import { store } from '@/state/store';
 import { WorkspaceController } from './WorkspaceController';
 
@@ -44,6 +44,27 @@ function select(ctrl: WorkspaceController, ...objs: unknown[]) {
   canvas.setActiveObject(objs[0] as never);
   (canvas.getActiveObjects as unknown as () => unknown[]) = () => objs;
 }
+
+describe('Fabric compatibility', () => {
+  it('keeps document coordinates and respects explicit centre origins', () => {
+    const rect = new Rect({ left: 10, top: 20, width: 12, height: 6, strokeWidth: 0 });
+    expect(rect.getCenterPoint()).toMatchObject({ x: 16, y: 23 });
+    rect.set({ originX: 'center', originY: 'center' });
+    expect(rect.getCenterPoint()).toMatchObject({ x: 10, y: 20 });
+  });
+
+  it('escapes XML characters in exported IDs and gradient stops', () => {
+    const rect = new Rect();
+    rect.set('id', 'A&B');
+    const gradient = new Gradient({
+      type: 'linear',
+      coords: { x1: 0, y1: 0, x2: 1, y2: 0 },
+      colorStops: [{ offset: 0, color: 'cool & warm' }],
+    });
+    expect(rect.toSVG()).toContain('id="A&amp;B"');
+    expect(gradient.toSVG(rect)).toContain('cool &amp; warm');
+  });
+});
 
 describe('WorkspaceController.applyTextStyle (text alignment)', () => {
   it('sets the horizontal alignment on the selected textbox', () => {
