@@ -464,7 +464,7 @@ export function PreviewDialog({ plan, bed, onClose, onSend, canSend, connectedNa
           <button
             className="btn primary"
             disabled={!canSend || plan.segments.length === 0}
-            title={canSend ? `Send to ${connectedName}` : 'Connect a device first'}
+            title={canSend ? `Send to ${connectedName}` : connectedName ? 'Wait for the current job' : 'Connect a device first'}
             onClick={() => onSend(plan)}
           >
             <Icon name="play" size={12} /> Send to laser

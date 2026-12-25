@@ -39,7 +39,7 @@ export default function App() {
   const [welcomeOpen, setWelcomeOpen] = useState(false);
   const [recovery, setRecovery] = useState<OpenBurnAutosaveRecord | null>(null);
   const [recoveryBusy, setRecoveryBusy] = useState(false);
-  const machineConnected = useMachineSelector((s) => s.connected);
+  const canSend = useMachineSelector((s) => s.connected && !s.jobActive);
   const machineName = useMachineSelector((s) => s.transportName);
 
   useEffect(() => {
@@ -240,12 +240,11 @@ export default function App() {
           <PreviewDialog
             plan={previewPlan}
             bed={{ width: state.doc.bed.width, height: state.doc.bed.height }}
-            canSend={machineConnected}
+            canSend={canSend}
             connectedName={machineName}
             onClose={() => setPreviewPlan(null)}
             onSend={(plan) => {
-              machine.startPlan(plan, 'job');
-              setPreviewPlan(null);
+              if (machine.startPlan(plan, 'job')) setPreviewPlan(null);
             }}
           />
         )}

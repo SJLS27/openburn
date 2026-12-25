@@ -430,21 +430,24 @@ function LaserPanel() {
 
   const start = async () => {
     if (!ws) return;
-    const plan = await ws.generateJob(cutSelected);
-    if (plan.segments.length === 0) {
-      ws.setStatus('Nothing to send — check layer output and geometry');
-      return;
+    setBusy(true);
+    try {
+      const plan = await machine.startGeneratedPlan(() => ws.generateJob(cutSelected));
+      ws.setStatus(plan
+        ? `Job started, ${formatDuration(plan.timeSeconds)} estimated`
+        : 'Job did not start. Check the console.');
+    } catch (err) {
+      ws.setStatus(`Job failed: ${(err as Error).message}`);
+    } finally {
+      setBusy(false);
     }
-    plan.warnings.slice(0, 3).forEach((w) => machine.logInfo(`Warning: ${w}`));
-    machine.startPlan(plan, 'job');
-    ws.setStatus(`Job started — ${formatDuration(plan.timeSeconds)} estimated`);
   };
 
   const frame = () => {
     const plan = ws?.generateFrameJob();
     if (plan) {
-      machine.startPlan(plan, 'frame');
-      ws?.setStatus('Framing selection');
+      const started = machine.startPlan(plan, 'frame');
+      ws?.setStatus(started ? 'Framing selection' : 'Frame did not start. Check the console.');
     }
   };
 
@@ -536,12 +539,12 @@ function LaserPanel() {
         )}
 
         <div className="grid-3" style={{ marginTop: 7 }}>
-          <button className="btn" disabled={!m.connected || m.jobActive} onClick={frame} title="Frame the selection">
+          <button className="btn" disabled={busy || !m.connected || m.jobActive} onClick={frame} title="Frame the selection">
             <Icon name="frame" size={13} /> Frame
           </button>
           <button
             className="btn primary"
-            disabled={!m.connected || m.jobActive}
+            disabled={busy || !m.connected || m.jobActive}
             onClick={() => void start()}
             title="Start job"
           >

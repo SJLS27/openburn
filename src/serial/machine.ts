@@ -539,22 +539,42 @@ class Machine {
   // Jobs
   // ---------------------------------------------------------------------
 
-  startPlan(plan: JobPlan, kind: 'job' | 'frame' = 'job'): void {
-    this.runLines(plan.gcode, kind, plan);
+  /** A reconnect while generating must never redirect a job to another port. */
+  async startGeneratedPlan(generate: () => Promise<JobPlan>): Promise<JobPlan | null> {
+    const port = this.transport;
+    const plan = await generate();
+    if (!port || port !== this.transport) {
+      this.pushLog('error', 'Connection changed while preparing the job');
+      return null;
+    }
+    if (!plan.segments.length) {
+      this.pushLog('error', 'Nothing to send. Check layer output and geometry.');
+      return null;
+    }
+    plan.warnings.slice(0, 3).forEach((warning) => this.logInfo(`Warning: ${warning}`));
+    return this.startPlan(plan) ? plan : null;
+  }
+
+  startPlan(plan: JobPlan, kind: 'job' | 'frame' = 'job'): boolean {
+    if (this.state.status === 'alarm' || this.state.status === 'door' || this.state.status === 'hold') {
+      this.pushLog('error', `Cannot start while the controller reports ${this.state.status}`);
+      return false;
+    }
+    return this.runLines(plan.gcode, kind, plan);
   }
 
   runMacro(lines: string[]): void {
     this.runLines(lines, 'macro');
   }
 
-  private runLines(lines: string[], kind: 'job' | 'frame' | 'macro', plan?: JobPlan): void {
+  private runLines(lines: string[], kind: 'job' | 'frame' | 'macro', plan?: JobPlan): boolean {
     if (!this.transport) {
       this.pushLog('error', 'Connect a device before running a job');
-      return;
+      return false;
     }
     if (this.job) {
       this.pushLog('error', 'A job is already running');
-      return;
+      return false;
     }
 
     this.job = {
@@ -584,6 +604,7 @@ class Machine {
     this.pushLog('info', `${kind === 'frame' ? 'Framing' : kind === 'macro' ? 'Macro' : 'Job'} started (${lines.length} lines)`);
     this.startProgressTimer();
     this.pump();
+    return true;
   }
 
   private pump(): void {

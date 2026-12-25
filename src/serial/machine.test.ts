@@ -1,3 +1,4 @@
+import type { JobPlan } from '@/gcode/types';
 import { describe, expect, it } from 'vitest';
 import { machine } from './machine';
 
@@ -92,6 +93,47 @@ describe('machine controller dialects', () => {
     t.writes = [];
     machine.jog(0, -10, 6000);
     expect(t.writes).toEqual(['G91\nG1 Y-10 F6000 S0\nG90\nM2\n']);
+  });
+
+  const plan: JobPlan = {
+    segments: [{ kind: 'cut', points: [{ x: 0, y: 0 }, { x: 1, y: 0 }] }],
+    bounds: { minX: 0, minY: 0, maxX: 1, maxY: 0 },
+    gcode: ['G1 X1'], warnings: [], timeSeconds: 1, lineCount: 1,
+    cutDistance: 1, rapidDistance: 0, layerStats: [],
+  };
+
+  it('reports whether a job was accepted instead of claiming every start succeeded', async () => {
+    expect(machine.startPlan(plan)).toBe(false);
+    const t = await connect('grbl');
+    expect(machine.startPlan(plan)).toBe(true);
+    expect(machine.startPlan(plan, 'frame')).toBe(false);
+    expect(t.writes).toEqual(['G1 X1\n']);
+  });
+
+  it.each(['Alarm', 'Door', 'Hold'])('refuses to start a job in %s state', async (status) => {
+    const t = await connect('grbl');
+    t.reply('<' + status + '|FS:0,0>\n');
+    machine.startPlan(plan);
+    expect(t.writes).toEqual([]);
+    expect(machine.getState().jobActive).toBe(false);
+  });
+
+  it('starts a generated job only when it has output', async () => {
+    const t = await connect('grbl');
+    expect(await machine.startGeneratedPlan(async () => ({ ...plan, segments: [] }))).toBeNull();
+    expect(t.writes).toEqual([]);
+    expect(await machine.startGeneratedPlan(async () => plan)).toBe(plan);
+    expect(t.writes).toEqual(plan.gcode.map((line) => line + '\n'));
+  });
+
+  it('does not send a pending plan to a replacement controller', async () => {
+    await connect('grbl');
+    let finish!: (plan: JobPlan) => void;
+    const pending = machine.startGeneratedPlan(() => new Promise((resolve) => { finish = resolve; }));
+    const replacement = await connect('grbl');
+    finish(plan);
+    expect(await pending).toBeNull();
+    expect(replacement.writes).toEqual([]);
   });
 
   it('honours a forced firmware setting without asking', async () => {
