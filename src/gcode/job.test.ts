@@ -69,6 +69,22 @@ describe('buildJob images', () => {
     expect(plan.warnings.join(' ')).toMatch(/image skipped in line mode/i);
   });
 
+  it('restores cutting speed after a Z step between equal-speed passes', async () => {
+    const layer = layerWithMode('image');
+    Object.assign(layer.settings, { passes: 2, speed: 20, zStepPerPass: 1 });
+    const { gcode } = await buildJob({
+      objects: [makeImage(layer.id)],
+      layers: [layer],
+      bed: { width: 400, height: 400 },
+      device: { ...DEFAULT_DEVICE, zAxisEnabled: true, zFeedRate: 300 },
+      optimization: { ...DEFAULT_OPTIMIZATION, enabled: false },
+    });
+
+    expect(gcode.filter((line) => line.includes(' F'))).toEqual([
+      'G1 F1200', 'G1 Z1 F300', 'G1 F1200', 'G1 Z0 F300',
+    ]);
+  });
+
   it('emits variable power (S words) for raster rows', async () => {
     mocks.rasterRows.mockClear();
     mocks.rasterRows.mockReturnValueOnce([
