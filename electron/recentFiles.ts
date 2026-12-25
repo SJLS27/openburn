@@ -2,7 +2,7 @@ import { app, ipcMain } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readJsonFile, writeJsonFileAtomic } from './storage';
-import { grantPath } from './pathAllowList';
+import { grantPath, isPathAllowed } from './pathAllowList';
 
 export interface RecentFile {
   path: string;
@@ -76,8 +76,7 @@ export function registerRecentHandlers(): void {
   });
 
   ipcMain.handle('recent:add', (_event, filePath: unknown) => {
-    if (typeof filePath !== 'string' || filePath.length === 0) return load();
-    grantPath(filePath, 'write');
+    if (typeof filePath !== 'string' || !isPathAllowed(filePath)) return load();
     return add(filePath);
   });
 

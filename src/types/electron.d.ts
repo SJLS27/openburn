@@ -94,10 +94,7 @@ declare global {
       defaultPath?: string;
       filters?: { name: string; extensions: string[] }[];
     }): Promise<string | null>;
-    /** Paths the user just approved (drag & drop); required before `readFile`. */
-    approvePaths(paths: string[]): Promise<void>;
-    /** Answers the main process asking about a dropped path; returns an unsubscribe. */
-    onPathConfirm(handler: (filePath: string) => boolean): () => void;
+    canWriteFile(filePath: string): Promise<boolean>;
     readFile(filePath: string, encoding?: string): Promise<string>;
     readBinary(filePath: string): Promise<{ data: string; mime?: string }>;
     readAppAsset(relativePath: string): Promise<string>;
@@ -110,7 +107,7 @@ declare global {
     }>;
     writeFile(filePath: string, content: string, encoding?: string): Promise<boolean>;
     /** Absolute path of a dropped `File` (Electron 32+ removed `File.path`). */
-    getFilePath(file: File): string;
+    openDroppedFile(file: File): Promise<string>;
     autosave: OpenBurnAutosaveApi;
     recent: OpenBurnRecentApi;
     updater?: OpenBurnUpdaterApi;

@@ -40,6 +40,7 @@ async function register() {
   recents.registerRecentHandlers();
   return {
     ...recents,
+    ...(await import('./pathAllowList')),
     list: h.ipcHandlers.get('recent:list') as () => Array<{ path: string }>,
     add: h.ipcHandlers.get('recent:add') as (e: unknown, p: unknown) => Array<{ path: string }>,
     remove: h.ipcHandlers.get('recent:remove') as (e: unknown, p: unknown) => Array<{ path: string }>,
@@ -83,11 +84,29 @@ describe('electron/recentFiles', () => {
     expect(next.map((entry) => entry.path)).toEqual(['/a.obrn', '/b.obrn']);
   });
 
+  it('never grants access or upgrades a read grant through recent:add', async () => {
+    const recents = await register();
+    const file = touch(h.userDataDir, 'design.obrn');
+    expect(recents.add(null, file)).toEqual([]);
+    expect(recents.list()).toEqual([]);
+    expect(recents.isPathAllowed(file)).toBe(false);
+
+    recents.grantPath(file, 'read');
+    expect(recents.add(null, file)).toHaveLength(1);
+    expect(recents.isWriteTargetAllowed(file)).toBe(false);
+    recents.resetAllowedPaths();
+    expect(recents.list()).toHaveLength(1);
+    expect(recents.isPathAllowed(file)).toBe(true);
+    expect(recents.isWriteTargetAllowed(file)).toBe(false);
+  });
+
   it('adds, lists, removes and clears recent files', async () => {
     const recents = await register();
     const dir = h.userDataDir;
     const a = touch(dir, 'a.obrn');
     const b = touch(dir, 'b.obrn');
+    recents.grantPath(a);
+    recents.grantPath(b);
 
     expect(recents.list()).toEqual([]);
     recents.add(null, a);
@@ -102,6 +121,7 @@ describe('electron/recentFiles', () => {
   it('hides files that were deleted or moved', async () => {
     const recents = await register();
     const a = touch(h.userDataDir, 'gone.obrn');
+    recents.grantPath(a);
     recents.add(null, a);
     fs.rmSync(a);
 

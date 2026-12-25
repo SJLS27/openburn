@@ -239,12 +239,13 @@ src/App.tsx ── AutosaveScheduler (debounce 2 s / flush 30 s) ──► IPC '
   monitores actuales (mínimo visible, monitor desaparecido, tamaño máximo) y los
   persiste con debounce en `resize`/`move` y al cerrar.
 - **Drag & drop**: `src/core/dropRouting.ts` decide qué hacer con cada extensión;
-  el renderer obtiene la ruta real con `webUtils.getPathForFile` (Electron 32+
+  el preload aislado obtiene la ruta real con `webUtils.getPathForFile` (Electron 32+
   eliminó `File.path`) y cae a `File.text()`/`arrayBuffer()` en navegador.
   `will-navigate` está bloqueado para que un drop no saque la app del editor.
 - **Descartes**: `src/state/discardGuard.ts` centraliza la confirmación
   Guardar / Descartar / Cancelar que usan New, Open, Open Recent y el drop de
   proyectos.
+- **Permisos**: abrir, soltar y reabrir archivos recientes solo permite leerlos. El primer guardado requiere elegir el destino en el diálogo nativo.
 - **Perfiles aislados**: `OPENBURN_USER_DATA_DIR` redirige todo el estado del
   main (ventana, borradores, recientes); los e2e lo apuntan a un directorio
   temporal para no tocar la configuración real.
