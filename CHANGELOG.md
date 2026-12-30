@@ -33,6 +33,17 @@ Todas las novedades relevantes de OpenBurn. El formato sigue
   carpeta permitida. La lista se vacía al recargar el renderer.
 
 ### Corregido
+- **Redimensionado numérico W/H y candado de proporción**: cambiar `W` o `H` en
+  una pieza que ya estaba escalada multiplicaba otra vez por la escala actual
+  (p. ej. pedir 200 con escala 1,6 daba ~320 mm), y al pasar el foco entre los
+  campos sin editarlos se volvía a aplicar el valor redondeado y la pieza seguía
+  cambiando de tamaño. Ahora la escala se calcula de forma absoluta (con o sin
+  rotación y teniendo en cuenta el trazo hairline), los campos solo aplican
+  cuando el usuario introduce un valor nuevo, el tamaño se mantiene positivo y
+  sin voltearse en casos extremos de rotación, y el candado de la barra superior
+  y el de *Shape Properties* son el mismo (`store.lockAspect`) y mandan solo el
+  eje editado. Los límites de selección además se recalculan tras cambios de
+  trazo al hacer zoom.
 - **Arranque sin fuentes**: en sistemas sin ninguna fuente instalada (contenedores,
   distros peladas, entornos Flatpak mínimos) Chromium abortaba dentro de Skia
   (`FATAL: SkFontMgr_FontConfigInterface.cpp: Not implemented`) antes de crear la

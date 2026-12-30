@@ -99,9 +99,16 @@ export function NumberField({
   }, [value, units, decimals, focused]);
 
   const commit = () => {
+    const formatted = mmToDisplay(value, units).toFixed(decimals);
     const parsed = Number.parseFloat(text);
-    if (Number.isFinite(parsed)) onChange(displayToMm(parsed, units));
-    else setText(mmToDisplay(value, units).toFixed(decimals));
+    // Blur fires even when the user only focused the field, and also after an
+    // Enter commit. Re-applying an unchanged (or merely rounded) display value
+    // would nudge the object on every focus/blur, so skip it.
+    if (!Number.isFinite(parsed) || parsed.toFixed(decimals) === formatted) {
+      setText(formatted);
+      return;
+    }
+    onChange(displayToMm(parsed, units));
   };
 
   return (

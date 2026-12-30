@@ -78,6 +78,24 @@ describe('Shape Properties panel', () => {
     expect(mocks.applyNumeric).toHaveBeenCalledWith({ width: 250 });
   });
 
+  it('sends only the edited axis with the aspect lock on and skips no-op blurs', async () => {
+    selectSomething(true);
+    render(<RightDock />);
+    const w = inputs()[2];
+    const h = inputs()[3];
+
+    // Simply focusing W and H and tabbing between them must not resize anything.
+    await userEvent.click(w);
+    await userEvent.click(h);
+    await userEvent.click(w);
+    expect(mocks.applyNumeric).not.toHaveBeenCalled();
+
+    await userEvent.clear(h);
+    await userEvent.type(h, '80{Enter}');
+    expect(mocks.applyNumeric).toHaveBeenCalledTimes(1);
+    expect(mocks.applyNumeric).toHaveBeenLastCalledWith({ height: 80 });
+  });
+
   it('toggles the aspect lock from the W/H row', async () => {
     render(<RightDock />);
     const toggle = screen.getByRole('button', { name: 'Lock aspect ratio' });
