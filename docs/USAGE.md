@@ -48,8 +48,8 @@ Esta guía cubre el flujo completo: diseñar, asignar capas, previsualizar, cali
 | Medir | `M` | Muestra la longitud en la barra de estado |
 
 - **Booleanos**: selecciona 2+ formas y usa los botones de unión/resta/intersección/exclusión o *Tools*.
-- **Campos numéricos**: *Shape Properties* permite escribir `X`, `Y`, `W`, `H` y el ángulo. `X`/`Y` son la esquina superior izquierda del bounding box de la selección y `W`/`H` su tamaño visible, también con objetos rotados.
-- **Candado de proporción**: el botón junto a `W`/`H` mantiene la relación de aspecto, tanto al escribir un valor como al arrastrar una esquina. Con el candado activo, `Shift` en una esquina estira libremente; con el candado desactivado, `Shift` fuerza la proporción.
+- **Campos numéricos**: *Shape Properties* y la barra superior permiten escribir `X`, `Y`, `W`, `H` y el ángulo. `X`/`Y` son la esquina superior izquierda del bounding box de la selección y `W`/`H` su tamaño visible, también con objetos rotados. El valor se aplica con `Enter` o al salir del campo solo si lo has modificado; enfocar o repasar los campos no cambia el tamaño.
+- **Candado de proporción**: el botón junto a `W`/`H` (el mismo en la barra superior y en *Shape Properties*) mantiene la relación de aspecto, tanto al escribir un valor como al arrastrar una esquina. Con el candado activo, `Shift` en una esquina estira libremente; con el candado desactivado, `Shift` fuerza la proporción.
 - **Offset**: *Tools → Offset Shapes…*; positivo expande, negativo contrae.
 - **Arrays**: *Tools → Grid Array…* / *Circular Array…*.
 - **Nodos**: convierte primero con *Tools → Convert to Path*, activa `N` y:

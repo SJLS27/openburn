@@ -79,7 +79,7 @@ export function NumericToolbar() {
   const units = useUnits();
   const state = useAppState();
   const sel = state.selection;
-  const [locked, setLocked] = useState(true);
+  const locked = state.lockAspect;
 
   return (
     <div className="tb-group">
@@ -105,14 +105,7 @@ export function NumericToolbar() {
         units={units}
         value={sel?.width ?? 0}
         disabled={!sel}
-        onChange={(v) => {
-          if (!sel) return;
-          if (locked && sel.width > 0) {
-            ws?.applyNumeric({ width: v, height: sel.height * (v / sel.width) });
-          } else {
-            ws?.applyNumeric({ width: v });
-          }
-        }}
+        onChange={(v) => ws?.applyNumeric({ width: v })}
         className="input tiny"
       />
       <span className="tb-label">H</span>
@@ -120,21 +113,16 @@ export function NumericToolbar() {
         units={units}
         value={sel?.height ?? 0}
         disabled={!sel}
-        onChange={(v) => {
-          if (!sel) return;
-          if (locked && sel.height > 0) {
-            ws?.applyNumeric({ height: v, width: sel.width * (v / sel.height) });
-          } else {
-            ws?.applyNumeric({ height: v });
-          }
-        }}
+        onChange={(v) => ws?.applyNumeric({ height: v })}
         className="input tiny"
       />
       <button
         type="button"
         className={`tb-btn${locked ? ' active' : ''}`}
         title={locked ? 'Aspect ratio locked' : 'Aspect ratio unlocked'}
-        onClick={() => setLocked((v) => !v)}
+        aria-pressed={locked}
+        aria-label="Lock aspect ratio"
+        onClick={() => store.setState({ lockAspect: !state.lockAspect })}
       >
         <Icon name={locked ? 'lock' : 'unlock'} size={14} />
       </button>

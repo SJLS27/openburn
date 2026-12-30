@@ -1225,6 +1225,9 @@ export class WorkspaceController implements WorkspaceApi {
     let maxX = -Infinity;
     let maxY = -Infinity;
     for (const o of objs) {
+      // getBoundingRect() reads the cached aCoords, which strokeWidth changes
+      // (hairline stroke follows zoom) do not invalidate on their own.
+      o.setCoords();
       const r = o.getBoundingRect();
       minX = Math.min(minX, r.left);
       minY = Math.min(minY, r.top);
@@ -3016,10 +3019,16 @@ export class WorkspaceController implements WorkspaceApi {
               const dim = obj._getTransformedDimensions({
                 scaleX: 1,
                 scaleY: 1,
-                strokeWidth: 0,
+                skewX: 0,
+                skewY: 0,
+                strokeWidth: obj.strokeUniform ? 0 : obj.strokeWidth,
               });
               return { x: Math.max(1e-6, dim.x), y: Math.max(1e-6, dim.y) };
             },
+            getStrokeExtra: () =>
+              obj.strokeUniform
+                ? { x: obj.strokeWidth || 0, y: obj.strokeWidth || 0 }
+                : { x: 0, y: 0 },
             getScale: () => ({ x: obj.scaleX || 1, y: obj.scaleY || 1 }),
             setScale: (x, y) => obj.set({ scaleX: x, scaleY: y }),
             getBounds: () => {
